@@ -24,6 +24,23 @@ export function snapshotMonth(snapshot: Pick<Snapshot, "date" | "period">): stri
   return snapshot.period && KEY_RE.test(snapshot.period) ? snapshot.period : statisticalMonthKey(snapshot.date);
 }
 
+/** 以该账户上一笔实际录入为锚点。未满 25 天仍属同一期，达到 25 天才进下一期。 */
+export function accountPeriodForDate(snapshots: Snapshot[], accountId: string, date: string): string {
+  const sameDay = snapshots.find((s) => s.date === date && s.balances[accountId] != null &&
+    (!s.touched || s.touched.includes(accountId)));
+  if (sameDay) return sameDay.accountPeriods?.[accountId] ?? snapshotMonth(sameDay);
+  const previous = snapshots.filter((s) => s.date < date && s.balances[accountId] != null &&
+    (!s.touched || s.touched.includes(accountId))).sort((a, b) => b.date.localeCompare(a.date))[0];
+  if (!previous) return statisticalMonthKey(date);
+  const days = Math.round((Date.parse(`${date}T12:00:00Z`) - Date.parse(`${previous.date}T12:00:00Z`)) / 86400000);
+  if (!Number.isFinite(days)) return statisticalMonthKey(date);
+  const last = previous.accountPeriods?.[accountId] ?? snapshotMonth(previous);
+  if (days < 25) return last;
+  const [year, month] = last.split("-").map(Number);
+  const next = new Date(Date.UTC(year, month - 1 + Math.max(1, Math.round(days / 30)), 1));
+  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
 export function periodOf(point: { date: string; period?: string }): string {
   return point.period && KEY_RE.test(point.period) ? point.period : statisticalMonthKey(point.date);
 }

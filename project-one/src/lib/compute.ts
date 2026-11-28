@@ -141,7 +141,7 @@ export function accountSeries(ds: Dataset, id: string): { date: string; period?:
   const out: { date: string; period?: string; v: number }[] = [];
   for (const s of ds.snapshots) {
     const v = s.balances[id];
-    if (v != null) out.push({ date: s.date, period: snapshotMonth(s), v });
+    if (v != null) out.push({ date: s.date, period: s.accountPeriods?.[id] ?? snapshotMonth(s), v });
   }
   return out;
 }

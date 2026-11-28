@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import type { AccountMeta, Category } from "../data/types";
 import type { AccountInput } from "../vault/ops";
 import { Btn, Field, Modal, Select, Switch, TextField } from "../ui";
-import { EARLY_MONTH_GRACE_DAYS, latestClosedMonthEnd, monthEndISO, statisticalMonthKey } from "../lib/statMonth";
+import { latestClosedMonthEnd, monthEndISO, statisticalMonthKey } from "../lib/statMonth";
 
 const CATS: { value: Category; label: string }[] = [
   { value: "liquid", label: "流动资金" },
@@ -163,10 +163,11 @@ function unlockDate(startISO: string, months: number): string {
 function localISO(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
-export function SnapshotEditor({ open, accountName, recorded, onClose, onSubmit }: {
+export function SnapshotEditor({ open, accountName, recorded, periodForDate, onClose, onSubmit }: {
   open: boolean; accountName: string;
   /** 这个账户「确实记录过」的日期 → 当时余额。用来标出哪些月份漏了。 */
   recorded?: Map<string, number>;
+  periodForDate?: (date: string) => string;
   onClose: () => void; onSubmit: (date: string, amount: number) => void;
 }) {
   const today = localISO(new Date());
@@ -174,23 +175,25 @@ export function SnapshotEditor({ open, accountName, recorded, onClose, onSubmit 
   const [date, setDate] = useState(defaultDate);
   const [amount, setAmount] = useState("");
   const rec = recorded ?? new Map<string, number>();
+  const currentPeriod = periodForDate?.(date) ?? statisticalMonthKey(date);
 
   React.useEffect(() => { if (open) { setDate(defaultDate); setAmount(""); } }, [open, defaultDate]);
 
   // 最近 8 个月，标出哪几个月这个账户还没记过——「漏掉了哪一期」一眼能看出来
   const months = React.useMemo(() => {
-    const latest = latestClosedMonthEnd();
+    const latest = currentPeriod > statisticalMonthKey(latestClosedMonthEnd()) ? monthEndISO(currentPeriod) : latestClosedMonthEnd();
     const [baseYear, baseMonth] = latest.split("-").map(Number);
     const out: { key: string; label: string; date: string; hasDate?: string }[] = [];
     for (let i = 0; i < 8; i++) {
       const d = new Date(baseYear, baseMonth - 1 - i, 1);
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
       // 月末和次月 1–3 日都属于同一统计月；已有记录优先定位到原始日期，避免另造重复记录。
-      const hit = [...rec.keys()].filter((raw) => statisticalMonthKey(raw) === key).sort().pop();
-      out.push({ key, label: `${d.getMonth() + 1}月`, date: hit ?? monthEndISO(key), hasDate: hit });
+      const hit = [...rec.keys()].filter((raw) => (periodForDate?.(raw) ?? statisticalMonthKey(raw)) === key).sort().pop();
+      const suggestedDate = key === currentPeriod ? today : monthEndISO(key);
+      out.push({ key, label: `${d.getMonth() + 1}月`, date: hit ?? suggestedDate, hasDate: hit });
     }
     return out;
-  }, [rec, open]);
+  }, [rec, open, currentPeriod, periodForDate]);
 
   const existing = rec.get(date);
   const missing = months.filter((m) => !m.hasDate).length;
@@ -225,7 +228,7 @@ export function SnapshotEditor({ open, accountName, recorded, onClose, onSubmit 
         </span>
         <div className="fv-scroll" style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 4 }}>
           {months.map((m) => {
-            const on = statisticalMonthKey(date) === m.key;
+            const on = currentPeriod === m.key;
             return (
               <button key={m.key} type="button" className="fv-tap" onClick={() => setDate(m.date)}
                 title={m.hasDate ? `已记录 ${m.hasDate}` : "这个月还没记过"}
@@ -247,7 +250,7 @@ export function SnapshotEditor({ open, accountName, recorded, onClose, onSubmit 
         <TextField type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} />
       </Field>
       <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", lineHeight: 1.6, marginTop: -7, marginBottom: 13 }}>
-        月末与次月 1–{EARLY_MONTH_GRACE_DAYS} 日归入同一个统计月；原始录入日期仍会保留。
+        本次归入 {currentPeriod} 期。距本账户上次记录不足 25 天仍属同一期；达到 25 天进入下一期。录入日期会保留。
       </div>
       {existing != null && (
         <div style={{ fontSize: 12, color: "var(--orange)", marginTop: -7, marginBottom: 13, lineHeight: 1.6 }}>

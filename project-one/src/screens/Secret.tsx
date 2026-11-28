@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useVault } from "../vault/VaultContext";
 import { buildView, type RangeKey } from "../lib/compute";
+import { accountPeriodForDate } from "../lib/statMonth";
 import { addAccount, addSnapshot, deleteAccount, deleteSnapshotEntry, updateAccount } from "../vault/ops";
 import { hasSecret, createSecret, unlockSecret, saveSecret, changeSecretPassword, clearSecret } from "../vault/secretStore";
 import { passwordStrength, type UnlockedKeys } from "../lib/crypto";
@@ -191,6 +192,7 @@ export default function Secret({ onExit }: { onExit: () => void }) {
           />
           <SnapshotEditor open={snapEditor} accountName={currentAcc?.name ?? ""}
             recorded={recordedDatesOf(ds?.snapshots ?? [], currentAcc?.id)}
+            periodForDate={(date) => currentAcc ? accountPeriodForDate(ds?.snapshots ?? [], currentAcc.id, date) : date.slice(0, 7)}
             onClose={() => setSnapEditor(false)}
             onSubmit={(date, amount) => { if (currentAcc) mutate((d) => addSnapshot(d, currentAcc.id, date, amount)); }} />
           <Modal open={cpwOpen} title="修改独立管理密码" onClose={() => setCpwOpen(false)} width={400}

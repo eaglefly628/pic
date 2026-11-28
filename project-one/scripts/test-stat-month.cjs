@@ -46,5 +46,17 @@ check(first.changed && first.assigned === 4 && first.collisions === 2, "首次�
 check(!second.changed && second.assigned === 0, "已有版本标记时直接跳过，不再扫描历史");
 check(ds.snapshots.every((s) => /^2026-(08|09)$/.test(s.period)), "统计月份已写回每条旧快照");
 
+console.log("⑤ 同账户按 25 天识别新周期");
+const recorded = [
+  { date: "2026-10-28", period: "2026-10", balances: { a: 100, b: 200 }, touched: ["a"] },
+  { date: "2026-10-31", period: "2026-10", balances: { a: 100, b: 220 }, touched: ["b"] },
+];
+check(stat.accountPeriodForDate(recorded, "a", "2026-11-02") === "2026-10", "跨月仅 5 天，仍算同一期");
+check(stat.accountPeriodForDate(recorded, "a", "2026-11-21") === "2026-10", "相隔 24 天，仍算同一期");
+check(stat.accountPeriodForDate(recorded, "a", "2026-11-22") === "2026-11", "相隔 25 天，进入下一期");
+check(stat.accountPeriodForDate(recorded, "a", "2026-11-28") === "2026-11", "11 月 28 日新建，不覆盖 10 月快照");
+check(stat.accountPeriodForDate(recorded, "b", "2026-11-02") === "2026-10", "另一账户独立按自己的实际记录判断");
+check(stat.accountPeriodForDate(recorded, "a", "2027-01-28") === "2027-01", "跨多个周期时按间隔推进");
+
 if (fails) { console.error(`\n✗ ${fails} 项失败`); process.exit(1); }
 console.log("\n全部通过 ✓");

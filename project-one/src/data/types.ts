@@ -50,6 +50,8 @@ export interface Snapshot {
   date: string;
   /** 明确的统计月份 YYYY-MM。月末与次月 1–3 日补录会归到同一个统计月；date 保留原始录入日期。 */
   period?: string;
+  /** 各账户实际录入时所属统计期；同日录入的不同账户可以处于不同周期。 */
+  accountPeriods?: Record<string, string>;
   /** 账户 id -> 当期余额（null 表示该期无记录） */
   balances: Record<string, number | null>;
   /** 来源：导入 / 手动 */

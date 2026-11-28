@@ -1,7 +1,7 @@
 // 对某个 Dataset 的纯修改操作（主账户与「私房钱」独立账户复用）。
 import type { AccountMeta, Dataset, Snapshot } from "../data/types";
 import { uid } from "../ui";
-import { latestClosedMonthEnd, migrateStatisticalMonths, statisticalMonthKey } from "../lib/statMonth";
+import { accountPeriodForDate, latestClosedMonthEnd, migrateStatisticalMonths, statisticalMonthKey } from "../lib/statMonth";
 
 export type AccountInput = Omit<AccountMeta, "id"> & { comp?: string };
 
@@ -19,10 +19,11 @@ export function addAccount(ds: Dataset, meta: AccountInput, balance: number) {
   const snaps = ds.snapshots;
   if (snaps.length === 0) {
     const date = latestClosedMonthEnd();
-    snaps.push({ date, period: statisticalMonthKey(date), balances: { [id]: balance }, source: "manual", touched: [id] });
+    snaps.push({ date, period: statisticalMonthKey(date), accountPeriods: { [id]: statisticalMonthKey(date) }, balances: { [id]: balance }, source: "manual", touched: [id] });
   } else {
     const last = snaps[snaps.length - 1];
     last.balances[id] = balance;
+    last.accountPeriods = { ...last.accountPeriods, [id]: last.period ?? statisticalMonthKey(last.date) };
     if (last.touched) last.touched.push(id); // 该期已经区分过"谁是真正被改的"，这个新账户也算
   }
 }
@@ -37,6 +38,7 @@ export function deleteAccount(ds: Dataset, id: string) {
   ds.accounts = ds.accounts.filter((a) => a.id !== id);
   for (const s of ds.snapshots) {
     delete s.balances[id];
+    if (s.accountPeriods) delete s.accountPeriods[id];
     // touched 也要清。原来只删了 balances，touched 里会留下这个账户的 id，
     // 虽然不影响金额，但「最后更新」这类按 touched 判断的逻辑会读到已经不存在的账户。
     if (s.touched) s.touched = s.touched.filter((t) => t !== id);
@@ -54,6 +56,7 @@ export function pruneOrphanBalances(ds: Dataset): number {
     for (const id of Object.keys(s.balances)) {
       if (!alive.has(id)) { delete s.balances[id]; n++; }
     }
+    if (s.accountPeriods) for (const id of Object.keys(s.accountPeriods)) if (!alive.has(id)) delete s.accountPeriods[id];
     if (s.touched) {
       const kept = s.touched.filter((t) => alive.has(t));
       if (kept.length !== s.touched.length) { n += s.touched.length - kept.length; s.touched = kept; }
@@ -68,9 +71,10 @@ export function pruneOrphanBalances(ds: Dataset): number {
 export function addSnapshot(ds: Dataset, accId: string, date: string, amount: number) {
   const snaps = ds.snapshots;
   const existing = snaps.find((s) => s.date === date);
+  const period = existing?.accountPeriods?.[accId] ?? accountPeriodForDate(snaps, accId, date);
   if (existing) {
-    existing.period = statisticalMonthKey(date);
     existing.balances[accId] = amount;
+    existing.accountPeriods = { ...existing.accountPeriods, [accId]: period };
     // 第一次给这条旧快照区分 touched 时，把它当时已有的账户都当"确实记录过"兜底，
     // 不然这次编辑会让同一期里其它账户的"最后更新"莫名回退到更早的一条快照。
     if (!existing.touched) existing.touched = Object.keys(existing.balances).filter((k) => existing.balances[k] != null);
@@ -80,7 +84,7 @@ export function addSnapshot(ds: Dataset, accId: string, date: string, amount: nu
   const balances: Record<string, number | null> = {};
   for (const a of ds.accounts) balances[a.id] = lastKnownOnOrBefore(snaps, a.id, date);
   balances[accId] = amount;
-  snaps.push({ date, period: statisticalMonthKey(date), balances, source: "manual", touched: [accId] });
+  snaps.push({ date, period, accountPeriods: { [accId]: period }, balances, source: "manual", touched: [accId] });
   snaps.sort((a, b) => a.date.localeCompare(b.date));
 }
 
@@ -91,6 +95,7 @@ export function deleteSnapshotEntry(ds: Dataset, accId: string, date: string) {
   const snap = ds.snapshots.find((s) => s.date === date);
   if (!snap) return;
   delete snap.balances[accId];
+  if (snap.accountPeriods) delete snap.accountPeriods[accId];
   if (snap.touched) snap.touched = snap.touched.filter((id) => id !== accId);
   const hasAny = Object.values(snap.balances).some((v) => v != null);
   if (!hasAny) ds.snapshots = ds.snapshots.filter((s) => s !== snap);

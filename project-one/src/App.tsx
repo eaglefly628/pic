@@ -2,6 +2,7 @@ import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVault } from "./vault/VaultContext";
 import { useTheme } from "./lib/theme";
 import { buildView, trustEnabled, type RangeKey } from "./lib/compute";
+import { accountPeriodForDate } from "./lib/statMonth";
 import { useBreakpoint } from "./lib/breakpoint";
 import { isEmbedded, goHomeHub } from "./lib/embed";
 import type { VaultData } from "./vault/types";
@@ -354,6 +355,7 @@ function Shell({ data }: { data: VaultData }) {
           open={snapEditor}
           accountName={currentAcc?.name ?? ""}
           recorded={snapRecorded}
+          periodForDate={(date) => currentAcc ? accountPeriodForDate(data.dataset.snapshots, currentAcc.id, date) : date.slice(0, 7)}
           onClose={() => setSnapEditor(false)}
           onSubmit={(date, amount) => { if (currentAcc) update((d) => addSnapshot(d.dataset, currentAcc.id, date, amount)); }}
         />
