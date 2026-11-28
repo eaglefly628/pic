@@ -170,7 +170,7 @@ export function SnapshotEditor({ open, accountName, recorded, onClose, onSubmit 
   onClose: () => void; onSubmit: (date: string, amount: number) => void;
 }) {
   const today = localISO(new Date());
-  const defaultDate = latestClosedMonthEnd();
+  const defaultDate = today;
   const [date, setDate] = useState(defaultDate);
   const [amount, setAmount] = useState("");
   const rec = recorded ?? new Map<string, number>();
@@ -243,7 +243,7 @@ export function SnapshotEditor({ open, accountName, recorded, onClose, onSubmit 
         </div>
       </div>
 
-      <Field label="盘点日期（默认最近一个月末）">
+      <Field label="盘点日期（默认今天）">
         <TextField type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} />
       </Field>
       <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", lineHeight: 1.6, marginTop: -7, marginBottom: 13 }}>
