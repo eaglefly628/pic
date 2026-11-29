@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { AccountMeta, Dataset } from "../data/types";
 import type { AccountInput } from "../vault/ops";
 import { balanceAt, inAssetPackage, packageTrend, type AssetPackageKind } from "../lib/assetPackages";
@@ -9,6 +9,15 @@ import { Btn, Field, Modal, Select, TextField, card } from "../ui";
 type SaveAsset = (id: string | undefined, meta: AccountInput, date: string, value?: number) => void;
 const muted: React.CSSProperties = { fontSize: 12, color: "var(--text-tertiary)", lineHeight: 1.6 };
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+type PriceQuote = { ok: boolean; unitPrice?: number; source?: string; error?: string };
+const fangLink = (url: string) => /^https:\/\/m\.fang\.com\/xiaoqu\/[a-z]{2,12}\/\d+\.html$/i.test(url);
+async function readOnlinePrice(url: string, community: string, city: string): Promise<number> {
+  const response = await fetch(`/api/property/price?url=${encodeURIComponent(url)}&community=${encodeURIComponent(community)}&city=${encodeURIComponent(city)}`, { cache: "no-store" });
+  if (!response.ok) throw new Error("价格服务暂时不可用");
+  const quote = await response.json() as PriceQuote;
+  if (!quote.ok || !quote.unitPrice) throw new Error(quote.error || "没有查到小区参考价");
+  return quote.unitPrice;
+}
 const kinds = [
   { value: "medical", label: "医保个人账户" }, { value: "pension", label: "养老个人账户" },
   { value: "housing_fund", label: "公积金" }, { value: "jewelry", label: "金银首饰" },
@@ -21,11 +30,34 @@ export default function AssetPackages({ dataset, kind, onSave, onOpenAccount }: 
   const phone = useBreakpoint() === "phone";
   const accounts = dataset.accounts.filter((a) => inAssetPackage(a, kind));
   const [editing, setEditing] = useState<AccountMeta | null | undefined>(undefined);
+  const [priceStatus, setPriceStatus] = useState<Record<string, string>>({});
+  const attempted = useRef(new Set<string>());
   const trend = useMemo(() => packageTrend(dataset, kind), [dataset, kind]);
   const latestDate = dataset.snapshots[dataset.snapshots.length - 1]?.date ?? today();
   const valuedCount = accounts.filter((a) => balanceAt(dataset, a.id, latestDate) !== undefined).length;
   const total = accounts.reduce((sum, a) => sum + (balanceAt(dataset, a.id, latestDate) ?? 0), 0);
   const title = kind === "estate" ? "房产资产包" : "其他资产包";
+  useEffect(() => {
+    if (kind !== "estate") return;
+    for (const a of accounts) {
+      const p = a.property;
+      if (!p?.priceSource || !fangLink(p.priceSource) || p.priceBasis !== "reference" || !p.priceObservedOn ||
+          Date.parse(today()) - Date.parse(p.priceObservedOn) < 30 * 86400000) continue;
+      const key = `${a.id}:${p.priceObservedOn}`;
+      if (attempted.current.has(key)) continue;
+      attempted.current.add(key);
+      setPriceStatus((s) => ({ ...s, [a.id]: "正在查找本月小区参考价…" }));
+      readOnlinePrice(p.priceSource, p.community, p.city).then((unitPrice) => {
+        const date = today();
+        const { id, ...meta } = a;
+        const updated = { ...meta, property: { ...p, unitPrice, priceObservedOn: date, priceBasis: "reference" as const,
+          priceHistory: [...(p.priceHistory ?? []).filter((entry) => entry.date !== date),
+            { date, unitPrice, source: p.priceSource, basis: "reference" as const }].sort((x, y) => x.date.localeCompare(y.date)) } };
+        onSave(id, updated, date, unitPrice * p.areaSqm);
+        setPriceStatus((s) => ({ ...s, [a.id]: `已更新：${unitPrice.toLocaleString()} 元/㎡ · 房天下小区参考价` }));
+      }).catch((error) => setPriceStatus((s) => ({ ...s, [a.id]: `自动更新失败：${String(error.message || error)}；原估值已保留` })));
+    }
+  }, [accounts, kind, onSave]);
   return <div style={{ padding: phone ? "18px 14px 34px" : "24px 32px 40px" }}>
     <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 18 }}>
       <div><h1 style={{ fontSize: phone ? 21 : 25, margin: "0 0 5px", color: "var(--text-primary)" }}>{title}</h1>
@@ -40,7 +72,7 @@ export default function AssetPackages({ dataset, kind, onSave, onOpenAccount }: 
         <Trend points={trend} />
       </div>
     </div>
-    {kind === "estate" && <p style={{ ...muted, margin: "0 0 14px" }}>市场参考单价需要标明来源、口径和日期。小区真实成交均价的数据接口尚未接入；当前不会从挂牌价或城市指数伪造成交价，也不会把房产证号发送给行情网站。</p>}
+    {kind === "estate" && <p style={{ ...muted, margin: "0 0 14px" }}>可先手填小区均价。填写房天下手机端小区详情页链接并选择“小区参考价”后，超过 30 天会在打开本页时尝试更新；查不到就保留旧值。网页显示的不是实际成交价。房产证号不会发给行情网站。</p>}
     <div style={{ ...card, overflow: "hidden" }}>
       {accounts.length ? accounts.map((a) => {
         const value = balanceAt(dataset, a.id, latestDate);
@@ -49,8 +81,9 @@ export default function AssetPackages({ dataset, kind, onSave, onOpenAccount }: 
         return <div key={a.id} style={{ display: "flex", gap: 12, alignItems: "center", padding: "14px 18px", borderTop: "1px solid var(--separator)", flexWrap: phone ? "wrap" : "nowrap" }}>
           <div style={{ flex: 1, minWidth: 160 }}><strong style={{ color: "var(--text-primary)", fontSize: 14 }}>{a.name}</strong>
             <div style={muted}>{p ? `${p.city}${p.district ? ` · ${p.district}` : ""} · ${p.community} · ${p.areaSqm}㎡` : kind === "estate" ? "待补充房屋资料" : `${kinds.find((k) => k.value === a.otherAsset?.kind)?.label ?? a.type} · ${access}`}</div>
-            {p?.unitPrice && <div style={muted}>参考 {Math.round(p.unitPrice).toLocaleString()} 元/㎡ · {p.priceObservedOn ?? "日期未填"} · {p.priceBasis === "transaction" ? "成交" : p.priceBasis === "listing" ? "挂牌" : "手工估值"}</div>}
+            {p?.unitPrice && <div style={muted}>参考 {Math.round(p.unitPrice).toLocaleString()} 元/㎡ · {p.priceObservedOn ?? "日期未填"} · {p.priceBasis === "transaction" ? "成交" : p.priceBasis === "listing" ? "挂牌" : p.priceBasis === "reference" ? "小区参考价" : "手工估值"}</div>}
             {p?.priceObservedOn && Date.parse(today()) - Date.parse(p.priceObservedOn) > 30 * 86400000 && <div style={{ ...muted, color: "var(--orange)" }}>参考价格已超过 30 天，请更新来源与单价</div>}
+            {priceStatus[a.id] && <div style={{ ...muted, color: priceStatus[a.id].startsWith("自动更新失败") ? "var(--orange)" : "var(--accent)" }}>{priceStatus[a.id]}</div>}
             {p?.priceSource && /^https?:\/\//i.test(p.priceSource) && <a href={p.priceSource} target="_blank" rel="noreferrer" style={{ ...muted, color: "var(--accent)" }}>查看估值来源 ↗</a>}
           </div>
           <div style={{ textAlign: "right", minWidth: 110 }}><strong style={{ color: "var(--text-primary)" }}>{value === undefined ? "待估值" : fmt(value)}</strong></div>
@@ -85,13 +118,14 @@ function AssetEditor({ kind, initial, allAccounts, onClose, onSave }: { kind: As
   const [certificateNo, setCertificateNo] = useState(initial?.property?.certificateNo ?? "");
   const [unitPrice, setUnitPrice] = useState("");
   const [source, setSource] = useState(initial?.property?.priceSource ?? "");
-  const [basis, setBasis] = useState<"transaction" | "listing" | "manual">(initial?.property?.priceBasis ?? "manual");
+  const [basis, setBasis] = useState<"transaction" | "listing" | "reference" | "manual">(initial?.property?.priceBasis ?? "manual");
   const [assetKind, setAssetKind] = useState<NonNullable<AccountMeta["otherAsset"]>["kind"]>(initial?.otherAsset?.kind ?? "other");
   const [access, setAccess] = useState<"restricted" | "available" | "unknown">(initial?.otherAsset?.access ?? "restricted");
   const [note, setNote] = useState(initial?.otherAsset?.note ?? "");
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(today());
   const [error, setError] = useState("");
+  const [fetching, setFetching] = useState(false);
   useEffect(() => { if (kind === "fixed" && assetKind === "jewelry" && !initial) setAccess("unknown"); }, [assetKind, kind, initial]);
   const estimated = kind === "estate" && Number(area) > 0 && Number(unitPrice) > 0 ? Number(area) * Number(unitPrice) : undefined;
   const save = () => {
@@ -124,8 +158,20 @@ function AssetEditor({ kind, initial, allAccounts, onClose, onSave }: { kind: As
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}><Field label="城市"><TextField value={city} onChange={(e) => setCity(e.target.value)} /></Field><Field label="区县（可选）"><TextField value={district} onChange={(e) => setDistrict(e.target.value)} /></Field></div>
       <Field label="小区"><TextField value={community} onChange={(e) => setCommunity(e.target.value)} /></Field>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}><Field label="建筑面积（㎡）"><TextField value={area} onChange={(e) => setArea(e.target.value)} inputMode="decimal" /></Field><Field label="房产证号（可选，加密保存）"><TextField type="password" autoComplete="off" value={certificateNo} onChange={(e) => setCertificateNo(e.target.value)} /></Field></div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}><Field label="参考单价（元/㎡，可稍后填）"><TextField value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} inputMode="decimal" /></Field><Field label="价格口径"><Select value={basis} onChange={(e) => setBasis(e.target.value as typeof basis)} options={[{ value: "transaction", label: "小区成交参考" }, { value: "listing", label: "挂牌参考" }, { value: "manual", label: "手工估值" }]} /></Field></div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}><Field label="参考单价（元/㎡，可稍后填）"><TextField value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} inputMode="decimal" /></Field><Field label="价格口径"><Select value={basis} onChange={(e) => setBasis(e.target.value as typeof basis)} options={[{ value: "transaction", label: "小区成交参考" }, { value: "listing", label: "挂牌参考" }, { value: "reference", label: "小区参考价" }, { value: "manual", label: "手工估值" }]} /></Field></div>
       <Field label="价格来源链接（可选）"><TextField value={source} onChange={(e) => setSource(e.target.value)} placeholder="https://..." /></Field>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12, flexWrap: "wrap" }}>
+        <Btn variant="soft" disabled={fetching} onClick={async () => {
+          setError("");
+          if (!fangLink(source.trim())) return setError("请先粘贴房天下手机端小区详情页链接（m.fang.com/xiaoqu/...）");
+          if (!community.trim()) return setError("请先填写小区名称");
+          setFetching(true);
+          try { const price = await readOnlinePrice(source.trim(), community.trim(), city.trim()); setUnitPrice(String(price)); setBasis("reference"); setDate(today()); }
+          catch (e) { setError(String(e instanceof Error ? e.message : e)); }
+          finally { setFetching(false); }
+        }}>{fetching ? "正在读取…" : "读取网上参考价"}</Btn>
+        <span style={muted}>首次粘贴小区页链接，之后打开房产页可每 30 天自动查一次。</span>
+      </div>
       {estimated !== undefined && <p style={{ ...muted, marginTop: 0 }}>本次估值：{fmt(estimated)} = {area}㎡ × {Number(unitPrice).toLocaleString()} 元/㎡</p>}
       {!!initial?.property?.priceHistory?.length && <div style={{ ...muted, marginBottom: 12 }}>历史参考单价：{initial.property.priceHistory.slice(-4).map((entry) => `${entry.date} ${Math.round(entry.unitPrice).toLocaleString()}元/㎡`).join(" · ")}</div>}
     </> : <>

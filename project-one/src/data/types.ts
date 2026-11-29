@@ -53,8 +53,8 @@ export interface AccountMeta {
     unitPrice?: number;
     priceObservedOn?: string;
     priceSource?: string;
-    priceBasis?: "transaction" | "listing" | "manual";
-    priceHistory?: { date: string; unitPrice: number; source?: string; basis: "transaction" | "listing" | "manual" }[];
+    priceBasis?: "transaction" | "listing" | "reference" | "manual";
+    priceHistory?: { date: string; unitPrice: number; source?: string; basis: "transaction" | "listing" | "reference" | "manual" }[];
   };
   /** 医保、养老、公积金、贵金属等非房产资产的归类。 */
   otherAsset?: {

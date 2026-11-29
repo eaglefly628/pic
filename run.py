@@ -3182,6 +3182,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from health_archive import HealthArchive, MAX_BYTES as HEALTH_MAX_BYTES
 from apple_health_activity import import_zip as import_apple_health, public as apple_activity_public
+from property_price import fetch_price as fetch_property_price
 _HEALTH_SEED = ROOT / "health-data.local"
 _HEALTH_ROOT = Path(os.environ.get("HOME_HEALTH_DIR") or (str(_HEALTH_SEED) if (_HEALTH_SEED / "archive-index.json").exists() else str(DATA_DIR / "health")))
 HEALTH_ARCHIVE = HealthArchive(_HEALTH_ROOT)
@@ -3201,6 +3202,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         # 子应用根路径未带斜杠时重定向，确保相对资源解析正确
         bare = self.path.split("?")[0]
+        if bare == "/api/property/price":
+            from urllib.parse import urlparse, parse_qs
+            params = parse_qs(urlparse(self.path).query)
+            try:
+                quote = fetch_property_price((params.get("url") or [""])[0], (params.get("community") or [""])[0], (params.get("city") or [""])[0])
+            except Exception as exc:
+                quote = {"ok": False, "error": str(exc)}
+            return self._send_json(quote)
         if bare in ("/finance", "/gallery", "/vault", "/dev"):
             self.send_response(301)
             self.send_header("Location", bare + "/")
