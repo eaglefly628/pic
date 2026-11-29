@@ -85,6 +85,10 @@ export async function uploadSnapshot(bundle,key,previous,upload){
 export async function downloadSnapshot(manifest,key,download){
  if(manifest.__pic_manifest!==1)throw Error('云端索引格式不受支持');
  const bundle={__home_backup:1,v:1,localStorage:manifest.localStorage,indexedDB:manifest.databases.map(db=>({...db,stores:db.stores.map(s=>({...s,recs:[],keys:[]}))}))};
- for(const ref of manifest.objects){const bytes=await download(ref.id);if(await digest(bytes)!==ref.id)throw Error('云端密文校验失败');const rec=await open(key,bytes),db=bundle.indexedDB.find(x=>x.name===rec.db),store=db?.stores.find(x=>x.name===rec.store);if(!store)throw Error('云端数据索引不完整');store.recs.push(rec.value);store.keys.push(rec.key);}
+ // Fetch a small bounded batch concurrently, then restore records in manifest order.
+ for(let offset=0;offset<manifest.objects.length;offset+=4){
+  const records=await Promise.all(manifest.objects.slice(offset,offset+4).map(async ref=>{const bytes=await download(ref.id);if(await digest(bytes)!==ref.id)throw Error('云端密文校验失败');const rec=await open(key,bytes);const loc=JSON.parse(ref.loc);if(loc[0]!==rec.db||loc[1]!==rec.store)throw Error('云端数据位置校验失败');return rec;}));
+  for(const rec of records){const db=bundle.indexedDB.find(x=>x.name===rec.db),store=db?.stores.find(x=>x.name===rec.store);if(!store)throw Error('云端数据索引不完整');store.recs.push(rec.value);store.keys.push(rec.key);}
+ }
  return bundle;
 }

@@ -8,3 +8,5 @@ body{height:100vh;height:100dvh;display:flex;flex-direction:column}
 .management-panel{max-height:calc(100dvh - var(--pic-header-height) - 12px);overflow:auto}.import-report{margin:12px 20px;padding:14px;border:1px solid #c6cfc2;border-radius:10px;background:#edf0e7;font-size:13px}.import-report p{margin:8px 0;overflow-wrap:anywhere}@media(max-width:650px){.bar{gap:8px;padding:4px 12px}.bar>a{font-size:13px;white-space:nowrap}.bar strong{font-size:14px}.bar small{font-size:10px}.management summary{font-size:13px;padding:11px 10px}.import-report{margin:10px 14px}}
 
 #import-diagnostic{white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto}.import-report button{margin:4px 8px 4px 0}
+
+#unlock-progress{color:#304f3f;font-size:14px}#app-loading{margin:12px 20px;padding:14px 16px;background:#edf0e7;border:1px solid #c6cfc2;border-radius:9px;font-size:16px}
