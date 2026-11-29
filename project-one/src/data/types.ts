@@ -43,6 +43,25 @@ export interface AccountMeta {
   lockMonths?: number;
   /** 每笔资金分别填写可调金额、到账时间和到期提醒。 */
   liquidity?: LiquidityPlan[];
+  /** 房产资料留在加密金库；证号只供本人辨认，不参与任何行情查询。 */
+  property?: {
+    city: string;
+    district?: string;
+    community: string;
+    areaSqm: number;
+    certificateNo?: string;
+    unitPrice?: number;
+    priceObservedOn?: string;
+    priceSource?: string;
+    priceBasis?: "transaction" | "listing" | "manual";
+    priceHistory?: { date: string; unitPrice: number; source?: string; basis: "transaction" | "listing" | "manual" }[];
+  };
+  /** 医保、养老、公积金、贵金属等非房产资产的归类。 */
+  otherAsset?: {
+    kind: "medical" | "pension" | "housing_fund" | "jewelry" | "other";
+    access: "restricted" | "available" | "unknown";
+    note?: string;
+  };
 }
 
 export interface Snapshot {

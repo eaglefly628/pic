@@ -28,6 +28,44 @@ export function addAccount(ds: Dataset, meta: AccountInput, balance: number) {
   }
 }
 
+/** 新资产只从首次估值日起进入余额，不把今天的价值写进历史月份。 */
+export function addTrackedAsset(ds: Dataset, meta: AccountInput, date: string, amount?: number): string {
+  const id = uid("acc");
+  ds.accounts.push({ ...meta, id } as AccountMeta);
+  if (amount !== undefined) addAssetValuation(ds, id, date, amount);
+  return id;
+}
+
+/** 补录旧月份的估值时，将该值向后结转到下一次真实估值前，避免当前总资产漏算。 */
+export function addAssetValuation(ds: Dataset, id: string, date: string, amount: number) {
+  addSnapshot(ds, id, date, amount);
+  for (const snap of ds.snapshots) {
+    if (snap.date <= date) continue;
+    if (snap.balances[id] != null && (!snap.touched || snap.touched.includes(id))) break;
+    snap.balances[id] = amount;
+  }
+}
+
+/** 撤销一次资产估值后，后续尚未重估的月份恢复结转撤销前的有效金额。 */
+export function deleteAssetValuation(ds: Dataset, id: string, date: string) {
+  deleteSnapshotEntry(ds, id, date);
+  const previous = lastKnownOnOrBefore(ds.snapshots, id, date);
+  for (const snap of ds.snapshots) {
+    if (snap.date <= date) continue;
+    if (snap.balances[id] != null && (!snap.touched || snap.touched.includes(id))) break;
+    snap.balances[id] = previous;
+  }
+  const property = ds.accounts.find((a) => a.id === id)?.property;
+  if (property?.priceHistory) {
+    property.priceHistory = property.priceHistory.filter((entry) => entry.date !== date);
+    const latest = property.priceHistory[property.priceHistory.length - 1];
+    property.unitPrice = latest?.unitPrice;
+    property.priceObservedOn = latest?.date;
+    property.priceSource = latest?.source;
+    property.priceBasis = latest?.basis;
+  }
+}
+
 export function updateAccount(ds: Dataset, id: string, meta: AccountInput) {
   const i = ds.accounts.findIndex((a) => a.id === id);
   // 通用账户编辑器没有资金安排字段；修改名称/颜色时保留先前手工填写的模拟设定。

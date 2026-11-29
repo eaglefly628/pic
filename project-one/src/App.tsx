@@ -7,7 +7,7 @@ import { useBreakpoint } from "./lib/breakpoint";
 import { isEmbedded, goHomeHub } from "./lib/embed";
 import type { VaultData } from "./vault/types";
 import type { LiquidityPlan } from "./data/types";
-import { addAccount, addSnapshot, deleteAccount, deleteSnapshotEntry, updateAccount } from "./vault/ops";
+import { addAccount, addSnapshot, addAssetValuation, addTrackedAsset, deleteAccount, deleteAssetValuation, deleteSnapshotEntry, updateAccount } from "./vault/ops";
 import {
   IconShield, IconDashboard, IconCard, IconLock, IconUser, IconImport, IconGear, IconChevron, IconSearch, IconKey,
   IconPercent, IconWallet, IconChartUp, IconMarkets,
@@ -26,13 +26,14 @@ import Budget from "./screens/Budget";
 import Markets from "./screens/Markets";
 import Pension from "./screens/Pension";
 import Liquidity, { MaturityNotice } from "./screens/Liquidity";
+import AssetPackages from "./screens/AssetPackages";
 import Secret from "./screens/Secret";
 import { AccountEditor, SnapshotEditor } from "./screens/editors";
 import Search, { type SearchTarget } from "./screens/Search";
 
 type Screen =
   | "dashboard" | "accounts" | "detail" | "passwords" | "info" | "import"
-  | "settings" | "interest" | "income" | "budget" | "markets" | "pension" | "liquidity"
+  | "settings" | "interest" | "income" | "budget" | "markets" | "pension" | "liquidity" | "estateAssets" | "otherAssets"
   | "more";   // 仅手机：装下 Tab Bar 放不下的入口
 
 const glass: React.CSSProperties = {
@@ -149,14 +150,14 @@ function Shell({ data }: { data: VaultData }) {
   const TITLES: Record<Screen, string> = {
     dashboard: "仪表盘", accounts: "资金账户", detail: view.detail.name, passwords: "密码保险箱",
     info: "个人信息", import: "导入 / 导出", settings: "设置", interest: "利息预测",
-    income: "收入情况", budget: "预算与预测", markets: "财经行情", pension: "养老金测算", liquidity: "资金安排", more: "更多",
+    income: "收入情况", budget: "预算与预测", markets: "财经行情", pension: "养老金测算", liquidity: "资金安排", estateAssets: "房产资产包", otherAssets: "其他资产包", more: "更多",
   };
   const pageTitle = TITLES[screen];
 
   // 返回目标 = 栈里的上一层。桌面/平板有常驻侧栏，只有账户详情需要返回。
   const back: Screen | undefined = isPhone
     ? (stack.length > 1 ? stack[stack.length - 2] : undefined)
-    : (screen === "detail" || screen === "liquidity" ? "accounts" : undefined);
+    : (screen === "detail" ? stack[stack.length - 2] ?? "accounts" : screen === "liquidity" ? "accounts" : undefined);
 
   const sidebarW = collapsed ? 68 : 236;
 
@@ -180,7 +181,8 @@ function Shell({ data }: { data: VaultData }) {
               setScreen("accounts");
             }
           }}
-          onDeleteSnapshot={(date) => { if (currentAcc) update((d) => deleteSnapshotEntry(d.dataset, currentAcc.id, date)); }}
+          onDeleteSnapshot={(date) => { if (currentAcc) update((d) => currentAcc.cat === "estate" || currentAcc.cat === "fixed" || currentAcc.property || currentAcc.otherAsset
+            ? deleteAssetValuation(d.dataset, currentAcc.id, date) : deleteSnapshotEntry(d.dataset, currentAcc.id, date)); }}
         />
       )}
       {screen === "passwords" && <Passwords />}
@@ -193,6 +195,13 @@ function Shell({ data }: { data: VaultData }) {
       {screen === "markets" && <Markets />}
       {screen === "pension" && <Pension />}
       {screen === "liquidity" && <Liquidity dataset={data.dataset} onOpen={open} />}
+      {(screen === "estateAssets" || screen === "otherAssets") && <AssetPackages dataset={data.dataset} kind={screen === "estateAssets" ? "estate" : "fixed"}
+        onOpenAccount={open}
+        onSave={(id, meta, date, value) => update((d) => {
+          const accountId = id ?? addTrackedAsset(d.dataset, meta, date);
+          if (id) updateAccount(d.dataset, id, meta);
+          if (value !== undefined) addAssetValuation(d.dataset, accountId, date, value);
+        })} />}
       {screen === "more" && <More onGo={push} onLock={lock} embedded={embedded} accounts={view.meta.accountCount} pwCount={data.passwords.length} />}
     </>
   );
@@ -251,6 +260,10 @@ function Shell({ data }: { data: VaultData }) {
               <NavBtn c={collapsed} active={screen === "markets"} onClick={() => setScreen("markets")} icon={<IconMarkets />} label="财经行情" />
               {!collapsed && <div style={groupLabel}>资金</div>}
               <NavBtn c={collapsed} active={screen === "accounts" || screen === "detail"} onClick={() => setScreen("accounts")} icon={<IconCard />} label="资金账户" badge={String(view.meta.accountCount)} />
+              {!collapsed && <div style={groupLabel}>家庭资产包</div>}
+              <NavBtn c={collapsed} active={screen === "estateAssets"} onClick={() => setScreen("estateAssets")} icon={<IconDashboard />} label="房产资产" />
+              <NavBtn c={collapsed} active={screen === "otherAssets"} onClick={() => setScreen("otherAssets")} icon={<IconWallet />} label="其他资产" />
+              {!collapsed && <div style={groupLabel}>资金安排</div>}
               <NavBtn c={collapsed} active={screen === "liquidity"} onClick={() => setScreen("liquidity")} icon={<IconWallet />} label="资金安排" />
               <NavBtn c={collapsed} active={screen === "interest"} onClick={() => setScreen("interest")} icon={<IconPercent />} label="利息预测" />
               <NavBtn c={collapsed} active={screen === "pension"} onClick={() => setScreen("pension")} icon={<IconChartUp />} label="养老金测算" />
@@ -390,7 +403,7 @@ const TABS: { key: Screen; label: string; icon: React.ReactNode; owns: Screen[] 
   { key: "accounts", label: "账户", icon: <IconCard size={21} />, owns: ["accounts", "detail", "liquidity"] },
   { key: "income", label: "收支", icon: <IconWallet size={21} />, owns: ["income", "budget"] },
   { key: "passwords", label: "保险箱", icon: <IconKey size={21} />, owns: ["passwords"] },
-  { key: "more", label: "更多", icon: <IconGear size={21} />, owns: ["more", "interest", "pension", "markets", "import", "info", "settings"] },
+  { key: "more", label: "更多", icon: <IconGear size={21} />, owns: ["more", "interest", "pension", "markets", "import", "info", "settings", "estateAssets", "otherAssets"] },
 ];
 
 function TabBar({ screen, onGo }: { screen: Screen; onGo: (s: Screen) => void }) {
@@ -425,6 +438,8 @@ function More({ onGo, onLock, accounts, pwCount, embedded }: {
   onGo: (s: Screen) => void; onLock: () => void; accounts: number; pwCount: number; embedded: boolean;
 }) {
   const rows: { key: Screen; label: string; icon: React.ReactNode; note?: string }[] = [
+    { key: "estateAssets", label: "房产资产包", icon: <IconDashboard /> },
+    { key: "otherAssets", label: "其他资产包", icon: <IconWallet /> },
     { key: "interest", label: "利息预测", icon: <IconPercent /> },
     { key: "pension", label: "养老金测算", icon: <IconChartUp /> },
     { key: "liquidity", label: "资金安排", icon: <IconWallet /> },

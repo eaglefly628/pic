@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "test:stat-month": "node scripts/test-stat-month.cjs",
+    "test:asset-packages": "node scripts/test-asset-packages.cjs",
     "preview": "vite preview",
     "import:excel": "node scripts/import-excel.mjs",
     "tauri": "tauri",
