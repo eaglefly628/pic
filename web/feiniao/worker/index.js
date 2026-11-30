@@ -3,6 +3,7 @@ import {picApi} from './pic.js';
 import {quantApi} from './quant.js';
 import {shanghaiApi} from './shanghai.js';
 import {industryApi,industryMcp} from './industry.js';
+import {propertyPriceApi} from './property-price.js';
 const encoder=new TextEncoder();
 const COOKIE='__Host-feiniao';
 const noCache={'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'};
@@ -40,6 +41,7 @@ export default {async fetch(request,env){try{
   if(path==='/api/quant'||path.startsWith('/api/quant/'))return quantApi(request,env);
   if(path.startsWith('/api/shanghai'))return await shanghaiApi(request,env);
   if(path.startsWith('/api/industry'))return industryApi(request,env);
+  if(path==='/api/property/price')return propertyPriceApi(request,json);
   if(path==='/api/vault'&&request.method==='GET'){const row=await env.DB.prepare('SELECT revision,envelope FROM vault WHERE id=?').bind('main').first();return json(row?{revision:row.revision,envelope:JSON.parse(row.envelope)}:{revision:0,envelope:null});}
   if(path==='/api/vault'&&request.method==='PUT'){
    const data=await body(request,1900000);if(!Number.isInteger(data.revision)||data.revision<0||!validEnvelope(data.envelope))return json({error:'记录格式不正确或超过云端单库容量'},400);

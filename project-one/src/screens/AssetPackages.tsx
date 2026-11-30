@@ -39,7 +39,7 @@ export default function AssetPackages({ dataset, kind, onSave, onOpenAccount }: 
   const total = accounts.reduce((sum, a) => sum + (balanceAt(dataset, a.id, latestDate) ?? 0), 0);
   const title = kind === "estate" ? "房产资产包" : "其他资产包";
   useEffect(() => {
-    if (kind !== "estate") return;
+    if (kind !== "estate" || (window as any).__PIC_FINANCE_READONLY__) return;
     for (const a of accounts) {
       const p = a.property;
       if (!p?.priceSource || !fangLink(p.priceSource) || p.priceBasis !== "reference" || !p.priceObservedOn ||
@@ -73,7 +73,7 @@ export default function AssetPackages({ dataset, kind, onSave, onOpenAccount }: 
         <Trend points={trend} />
       </div>
     </div>
-    {kind === "estate" && <p style={{ ...muted, margin: "0 0 14px" }}>可先手填小区均价。房天下“小区详情”或“查房价”链接都可读取；保存后超过 30 天会在打开本页时尝试更新。查不到就保留旧值。网页显示的不是实际成交价；房产证号不会发给行情网站。</p>}
+    {kind === "estate" && <p style={{ ...muted, margin: "0 0 14px" }}>可先手填小区均价。房天下“小区详情”或“查房价”链接都可读取；保存后超过 30 天会在 Mac 打开本页时尝试更新。查不到就保留旧值。网页显示的不是实际成交价；房产证号不会发给行情网站。</p>}
     <div style={{ ...card, overflow: "hidden" }}>
       {accounts.length ? accounts.map((a) => {
         const value = balanceAt(dataset, a.id, latestDate);
@@ -178,7 +178,7 @@ function AssetEditor({ kind, initial, allAccounts, onClose, onSave }: { kind: As
           catch (e) { setError(String(e instanceof Error ? e.message : e)); }
           finally { setFetching(false); }
         }}>{fetching ? "正在读取…" : "读取网上参考价"}</Btn>
-        <span style={muted}>支持 m.fang.com/xiaoqu 和 fangjia.fang.com/.../process 链接；之后打开房产页可每 30 天自动查一次。</span>
+        <span style={muted}>支持 m.fang.com/xiaoqu 和 fangjia.fang.com/.../process 链接；Mac 版每 30 天可自动查一次。网页版可预览价格，保存请在 Mac 操作。</span>
       </div>
       {sourceCommunity && <p style={{ ...muted, marginTop: -6 }}>来源页面：{sourceCommunity} · 小区参考价（非成交价）</p>}
       {estimated !== undefined && <p style={{ ...muted, marginTop: 0 }}>本次估值：{fmt(estimated)} = {area}㎡ × {Number(unitPrice).toLocaleString()} 元/㎡</p>}
