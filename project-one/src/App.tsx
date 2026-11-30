@@ -97,6 +97,8 @@ function Shell({ data }: { data: VaultData }) {
   const pop = () => setStack((st) => (st.length > 1 ? st.slice(0, -1) : st));
   const [selectedId, setSelectedId] = useState<string>(data.dataset.accounts[0]?.id ?? "");
   const [range, setRange] = useState<RangeKey>("1y");
+  const [includeEstate, setIncludeEstate] = useState(false);
+  const [includeOther, setIncludeOther] = useState(false);
   const [accMode, setAccMode] = useState<AccMode>("group"); // 提到这一层，进详情页再退出不会丢排序方式
   const [railOpen, setRailOpen] = useState(false);          // 平板：侧栏是否展开
   const collapsed = isTablet && !railOpen;
@@ -137,7 +139,11 @@ function Shell({ data }: { data: VaultData }) {
     if (clicksRef.current >= 5) { clicksRef.current = 0; setSecretOpen(true); }
   };
 
-  const view = useMemo(() => buildView(data.dataset, { range, selectedId }), [data.dataset, range, selectedId]);
+  const view = useMemo(() => buildView(data.dataset, {
+    range, selectedId,
+    includeEstate: screen === "dashboard" && includeEstate,
+    includeOther: screen === "dashboard" && includeOther,
+  }), [data.dataset, range, selectedId, screen, includeEstate, includeOther]);
   const userInitial = (view.meta.userName.slice(0, 1) || "U").toUpperCase();
   const currentAcc = data.dataset.accounts.find((a) => a.id === view.detail.id);
   const snapRecorded = useMemo(
@@ -163,7 +169,7 @@ function Shell({ data }: { data: VaultData }) {
 
   const content = (
     <>
-      {screen === "dashboard" && <><div style={{ padding: isPhone ? "14px 14px 0" : "18px 32px 0" }}><MaturityNotice dataset={data.dataset} onOpen={() => push("liquidity")} /></div><Dashboard view={view} onOpen={open} range={range} setRange={setRange} /></>}
+      {screen === "dashboard" && <><div style={{ padding: isPhone ? "14px 14px 0" : "18px 32px 0" }}><MaturityNotice dataset={data.dataset} onOpen={() => push("liquidity")} /></div><Dashboard view={view} onOpen={open} range={range} setRange={setRange} includeEstate={includeEstate} setIncludeEstate={setIncludeEstate} includeOther={includeOther} setIncludeOther={setIncludeOther} /></>}
       {screen === "accounts" && <Accounts view={view} mode={accMode} onModeChange={setAccMode} onOpen={open} onAddAccount={() => setAccEditor({ open: true, editing: false })} onLiquidity={() => push("liquidity")} />}
       {screen === "detail" && (
         <Detail

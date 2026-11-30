@@ -68,7 +68,7 @@ export default function AssetPackages({ dataset, kind, onSave, onOpenAccount }: 
     <div style={{ display: "grid", gridTemplateColumns: phone ? "1fr" : "1fr 2fr", gap: 12, marginBottom: 16 }}>
       <div style={{ ...card, padding: 20 }}><div style={muted}>{title}已估值部分 · {valuedCount}/{accounts.length} 项</div>
         <div style={{ fontSize: 27, fontWeight: 700, color: "var(--text-primary)", marginTop: 8 }}>{valuedCount ? fmt(total) : "待估值"}</div>
-        <div style={{ ...muted, marginTop: 8 }}>{kind === "estate" ? "房产默认仅在这里统计；可在每套房产里单独开启计入家庭总资产。" : "各项仅在家庭总资产中计算一次；独立运营账户仍按原设置单独列示。"}</div></div>
+        <div style={{ ...muted, marginTop: 8 }}>默认仅在这里统计；可在仪表板选择是否计入总资产。独立运营账户仍按原设置单独列示。</div></div>
       <div style={{ ...card, padding: 20 }}><div style={{ fontWeight: 650, color: "var(--text-primary)", marginBottom: 8 }}>历史估值趋势</div>
         <Trend points={trend} />
       </div>
@@ -83,7 +83,7 @@ export default function AssetPackages({ dataset, kind, onSave, onOpenAccount }: 
           <div style={{ flex: 1, minWidth: 160 }}><strong style={{ color: "var(--text-primary)", fontSize: 14 }}>{a.name}</strong>
             <div style={muted}>{p ? `${p.city}${p.district ? ` · ${p.district}` : ""} · ${p.community} · ${p.areaSqm}㎡` : kind === "estate" ? "待补充房屋资料" : `${kinds.find((k) => k.value === a.otherAsset?.kind)?.label ?? a.type} · ${access}`}</div>
             {p?.unitPrice && <div style={muted}>参考 {Math.round(p.unitPrice).toLocaleString()} 元/㎡ · {p.priceObservedOn ?? "日期未填"} · {p.priceBasis === "transaction" ? "成交" : p.priceBasis === "listing" ? "挂牌" : p.priceBasis === "reference" ? "小区参考价" : "手工估值"}</div>}
-            {kind === "estate" && <div style={muted}>{a.includeInTotal === true ? "已计入家庭总资产" : "仅在房产资产包统计"}</div>}
+            <div style={muted}>默认仅在{kind === "estate" ? "房产" : "其他"}资产包统计 · 仪表板可选择计入总资产</div>
             {p?.priceObservedOn && Date.parse(today()) - Date.parse(p.priceObservedOn) > 30 * 86400000 && <div style={{ ...muted, color: "var(--orange)" }}>参考价格已超过 30 天，请更新来源与单价</div>}
             {priceStatus[a.id] && <div style={{ ...muted, color: priceStatus[a.id].startsWith("自动更新失败") ? "var(--orange)" : "var(--accent)" }}>{priceStatus[a.id]}</div>}
             {p?.priceSource && /^https?:\/\//i.test(p.priceSource) && <a href={p.priceSource} target="_blank" rel="noreferrer" style={{ ...muted, color: "var(--accent)" }}>查看估值来源 ↗</a>}
@@ -121,7 +121,6 @@ function AssetEditor({ kind, initial, allAccounts, onClose, onSave }: { kind: As
   const [unitPrice, setUnitPrice] = useState("");
   const [source, setSource] = useState(initial?.property?.priceSource ?? "");
   const [basis, setBasis] = useState<"transaction" | "listing" | "reference" | "manual">(initial?.property?.priceBasis ?? "manual");
-  const [includeInTotal, setIncludeInTotal] = useState(initial?.includeInTotal === true);
   const [assetKind, setAssetKind] = useState<NonNullable<AccountMeta["otherAsset"]>["kind"]>(initial?.otherAsset?.kind ?? "other");
   const [access, setAccess] = useState<"restricted" | "available" | "unknown">(initial?.otherAsset?.access ?? "restricted");
   const [note, setNote] = useState(initial?.otherAsset?.note ?? "");
@@ -147,7 +146,6 @@ function AssetEditor({ kind, initial, allAccounts, onClose, onSave }: { kind: As
       name: name.trim(), cat: initial?.cat ?? kind, type: kind === "estate" ? "房产" : kinds.find((k) => k.value === assetKind)?.label ?? "其他资产",
       comp: kind === "estate" ? "房产" : assetKind === "pension" ? "养老金" : assetKind === "housing_fund" ? "公积金" : "其他固定资产",
       institution: initial?.institution ?? "—", owner: initial?.owner ?? "全家", color: initial?.color ?? (kind === "estate" ? "#005b9b" : "#7d8a1e"), rate: initial?.rate ?? 0,
-      ...(kind === "estate" ? { includeInTotal } : {}),
       ...(kind === "estate" ? { property: { city: city.trim(), district: district.trim() || undefined, community: community.trim(), areaSqm: Number(area), certificateNo: certificateNo.trim() || undefined,
         unitPrice: estimated !== undefined ? Number(unitPrice) : initial?.property?.unitPrice, priceObservedOn: estimated !== undefined ? date : initial?.property?.priceObservedOn,
         priceSource: source.trim() || undefined, priceBasis: estimated !== undefined ? basis : initial?.property?.priceBasis,
@@ -165,9 +163,6 @@ function AssetEditor({ kind, initial, allAccounts, onClose, onSave }: { kind: As
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}><Field label="建筑面积（㎡）"><TextField value={area} onChange={(e) => setArea(e.target.value)} inputMode="decimal" /></Field><Field label="房产证号（可选，加密保存）"><TextField type="password" autoComplete="off" value={certificateNo} onChange={(e) => setCertificateNo(e.target.value)} /></Field></div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}><Field label="参考单价（元/㎡，可稍后填）"><TextField value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} inputMode="decimal" /></Field><Field label="价格口径"><Select value={basis} onChange={(e) => setBasis(e.target.value as typeof basis)} options={[{ value: "transaction", label: "小区成交参考" }, { value: "listing", label: "挂牌参考" }, { value: "reference", label: "小区参考价" }, { value: "manual", label: "手工估值" }]} /></Field></div>
       <Field label="价格来源链接（可选）"><TextField value={source} onChange={(e) => setSource(e.target.value)} placeholder="https://..." /></Field>
-      <label style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12, fontSize: 13, color: "var(--text-primary)" }}>
-        <input type="checkbox" checked={includeInTotal} onChange={(e) => setIncludeInTotal(e.target.checked)} />计入家庭总资产（默认关闭）
-      </label>
       <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12, flexWrap: "wrap" }}>
         <Btn variant="soft" disabled={fetching} onClick={async () => {
           setError("");

@@ -18,20 +18,34 @@ function loadTs(relative, resolve) {
 }
 const stat = loadTs("lib/statMonth.ts", require);
 const ops = loadTs("vault/ops.ts", (name) => name === "../ui" ? { uid: () => "new-asset" } : stat);
-const compute = loadTs("lib/compute.ts", () => ({}));
+const compute = loadTs("lib/compute.ts", (name) => name === "./assetPackages" ? mod.exports : name === "./statMonth" ? stat : name === "./format" ? loadTs("lib/format.ts", require) : {});
 
 const house = { id: "house", name: "自住房", cat: "estate", type: "房产" };
 const jewelry = { id: "jewelry", name: "首饰", cat: "fixed", type: "金银首饰", otherAsset: { kind: "jewelry" } };
 const pension = { id: "pension", name: "养老金", cat: "invest", type: "养老金" };
-const ds = { accounts: [house, jewelry, pension], snapshots: [
-  { date: "2026-10-31", balances: { house: 3000000, pension: 100000 }, touched: ["house", "pension"] },
-  { date: "2026-11-15", balances: { house: 3000000, pension: 100000, jewelry: 50000 }, touched: ["jewelry"] },
-  { date: "2026-11-29", balances: { house: 3200000, pension: 100000, jewelry: 50000 }, touched: ["house"] },
+const cash = { id: "cash", name: "现金", cat: "liquid", type: "活期" };
+const ds = { accounts: [house, jewelry, pension, cash], snapshots: [
+  { date: "2026-10-31", balances: { house: 3000000, pension: 100000, cash: 200000 }, touched: ["house", "pension", "cash"] },
+  { date: "2026-11-15", balances: { house: 3000000, pension: 100000, jewelry: 50000, cash: 200000 }, touched: ["jewelry"] },
+  { date: "2026-11-29", balances: { house: 3200000, pension: 100000, jewelry: 50000, cash: 200000 }, touched: ["house"] },
 ] };
 assert.equal(compute.countsInTotal(ds, house), false, "旧房产默认仅在房产资产包统计");
-assert.equal(compute.countsInTotal(ds, { ...house, includeInTotal: true }), true, "明确开启后房产计入家庭总资产");
+assert.equal(compute.countsInTotal(ds, { ...house, includeInTotal: true }), false, "旧版逐套开关不覆盖仪表板默认口径");
+assert.equal(compute.countsInTotal(ds, house, { includeEstate: true }), true, "仪表板可包含房产");
 assert.equal(compute.countsInTotal({ ...ds, features: { trust: false } }, house), false, "关掉信托功能不改变房产的独立统计设置");
-assert.equal(compute.countsInTotal(ds, jewelry), true, "其他资产仍按原规则计入");
+assert.equal(compute.countsInTotal(ds, jewelry), false, "其他资产默认不计入");
+assert.equal(compute.countsInTotal(ds, pension), false, "其他资产包中的旧养老金账户也默认不计入");
+assert.equal(compute.countsInTotal(ds, jewelry, { includeOther: true }), true, "仪表板可包含其他资产");
+assert.deepEqual(compute.netSeries(ds).map((point) => point.v), [200000, 200000, 200000], "默认趋势只计算普通账户");
+assert.deepEqual(compute.netSeries(ds, { includeEstate: true }).map((point) => point.v), [3200000, 3200000, 3400000], "包含房产时历史趋势重算");
+assert.deepEqual(compute.netSeries(ds, { includeOther: true }).map((point) => point.v), [300000, 350000, 350000], "包含其他资产时每个账户只计一次");
+assert.equal(compute.currentNetWorth(ds), 200000, "默认净资产也排除两个资产包");
+const dashboard = (options = {}) => compute.buildView(ds, { range: "all", selectedId: "cash", ...options });
+assert.equal(dashboard().totals.assetsRaw, 200000, "仪表板默认排除两个资产包");
+assert.equal(dashboard({ includeEstate: true }).totals.assetsRaw, 3400000, "房产开关只加房产");
+assert.equal(dashboard({ includeOther: true }).totals.assetsRaw, 350000, "其他资产开关只加其他资产");
+assert.equal(dashboard({ includeEstate: true, includeOther: true }).totals.assetsRaw, 3550000, "两个开关同开不重复计数");
+assert.deepEqual(dashboard().assetOptions, { estate: 3200000, other: 150000 }, "开关显示各资产包金额");
 assert.equal(balanceAt(ds, "jewelry", "2026-10-31"), undefined, "新资产不倒填旧月份");
 assert.equal(inAssetPackage(pension, "fixed"), true, "已有养老金账户在资产包里出现");
 assert.deepEqual(packageTrend(ds, "estate"), [

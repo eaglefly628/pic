@@ -49,7 +49,6 @@ export function AccountEditor({ open, initial, trustOn, onClose, onSubmit }: {
   const [balance, setBalance] = useState("");
   const [ratePct, setRatePct] = useState("");
   const [offBalance, setOffBalance] = useState(false);
-  const [includeEstateInTotal, setIncludeEstateInTotal] = useState(false);
   const [lockStart, setLockStart] = useState("");
   const [lockMonths, setLockMonths] = useState("0");
 
@@ -60,7 +59,6 @@ export function AccountEditor({ open, initial, trustOn, onClose, onSubmit }: {
     setColor(initial?.color ?? PALETTE[0]); setBalance("");
     setRatePct(initial?.rate != null ? String(+(initial.rate * 100).toFixed(4)) : "");
     setOffBalance(!!initial?.offBalance);
-    setIncludeEstateInTotal(initial?.includeInTotal === true);
     setLockStart(initial?.lockStart ?? "");
     setLockMonths(String(initial?.lockMonths ?? 0));
   }, [open, initial]);
@@ -89,7 +87,6 @@ export function AccountEditor({ open, initial, trustOn, onClose, onSubmit }: {
         color, rate: (parseFloat(ratePct) || 0) / 100,
         // 功能没开时不写这些字段，免得关着开关也悄悄往数据里塞东西
         ...(trustOn ? { offBalance, lockStart: months > 0 ? lockStart || undefined : undefined, lockMonths: months || undefined } : {}),
-        ...(cat === "estate" ? { includeInTotal: includeEstateInTotal } : {}),
       },
       parseNum(balance)
     );
@@ -123,7 +120,7 @@ export function AccountEditor({ open, initial, trustOn, onClose, onSubmit }: {
         </div>
       </Field>
 
-      {cat === "estate" && <div style={{ marginBottom: 12 }}><Switch checked={includeEstateInTotal} onChange={setIncludeEstateInTotal} label="计入家庭总资产（默认关闭）" /></div>}
+      {(cat === "estate" || cat === "fixed") && <p style={{ fontSize: 12, color: "var(--text-tertiary)" }}>这类资产默认在资产包中单独统计；可在仪表板选择是否计入总资产。</p>}
 
       {showTrust && (
         <div style={{ marginTop: 4, padding: "13px 14px", borderRadius: 11, background: "var(--fill-quaternary)", border: "0.5px solid var(--separator)" }}>

@@ -39,7 +39,11 @@ function GreetingMark({ size = 19 }: { size?: number }) {
     <svg {...base}><path d="M12 3.5v2.4M5.6 8.6l1.7 1.7M18.4 8.6l-1.7 1.7M3 17h3M18 17h3" /><path d="M8 17a4 4 0 0 1 8 0" /><path d="M2.5 21h19" /><path d="m9.4 4.6 2.6 2.6 2.6-2.6" /></svg>
   );
 }
-export default function Dashboard({ view, onOpen, range, setRange }: { view: View; onOpen: (id: string) => void; range: RangeKey; setRange: (r: RangeKey) => void }) {
+export default function Dashboard({ view, onOpen, range, setRange, includeEstate, setIncludeEstate, includeOther, setIncludeOther }: {
+  view: View; onOpen: (id: string) => void; range: RangeKey; setRange: (r: RangeKey) => void;
+  includeEstate: boolean; setIncludeEstate: (value: boolean) => void;
+  includeOther: boolean; setIncludeOther: (value: boolean) => void;
+}) {
   const { update } = useVault();
   const phone = useBreakpoint() === "phone";
   const [editKey, setEditKey] = useState<string | null>(null);
@@ -70,6 +74,18 @@ export default function Dashboard({ view, onOpen, range, setRange }: { view: Vie
 
   return (
     <div style={{ padding: phone ? "18px 14px 28px" : "28px 32px 40px" }}>
+      <div style={{ ...card, padding: phone ? "13px 15px" : "14px 18px", marginBottom: 16 }}>
+        <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--text-primary)", marginBottom: 7 }}>总资产统计范围</div>
+        <div style={{ display: "flex", gap: phone ? 8 : 20, flexWrap: "wrap" }}>
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12.5, color: "var(--text-secondary)", cursor: "pointer" }}>
+            <input type="checkbox" checked={includeEstate} onChange={(e) => setIncludeEstate(e.target.checked)} />包含房产 <span>{fmt(view.assetOptions.estate)}</span>
+          </label>
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12.5, color: "var(--text-secondary)", cursor: "pointer" }}>
+            <input type="checkbox" checked={includeOther} onChange={(e) => setIncludeOther(e.target.checked)} />包含其他资产 <span>{fmt(view.assetOptions.other)}</span>
+          </label>
+        </div>
+        <div style={{ fontSize: 11, color: "var(--text-tertiary)", marginTop: 7 }}>默认均不包含；勾选后同步重算下方汇总、趋势和资产构成，不修改账户数据。</div>
+      </div>
       <div className="fv-rise" style={{ ...rise(0), display: "flex", alignItems: "flex-end", justifyContent: "space-between", marginBottom: 18 }}>
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: phone ? 18 : 20, fontWeight: 600, color: "var(--text-primary)", letterSpacing: "-0.01em" }}><span style={{ display: "inline-flex", color: "var(--accent)" }}><GreetingMark /></span>{greetingWord()}，{view.meta.userName}</div>

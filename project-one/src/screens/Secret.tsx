@@ -95,7 +95,11 @@ export default function Secret({ onExit }: { onExit: () => void }) {
     }
   };
 
-  const view = useMemo(() => (ds ? buildView(ds, { range, selectedId }) : null), [ds, range, selectedId]);
+  const [includeEstate, setIncludeEstate] = useState(false);
+  const [includeOther, setIncludeOther] = useState(false);
+  const view = useMemo(() => (ds ? buildView(ds, { range, selectedId,
+    includeEstate: sub === "dashboard" && includeEstate, includeOther: sub === "dashboard" && includeOther,
+  }) : null), [ds, range, selectedId, sub, includeEstate, includeOther]);
   const currentAcc = ds?.accounts.find((a) => a.id === view?.detail.id);
   const mutate = (fn: (d: Dataset) => void) => {
     const keys = keysRef.current, current = dsRef.current;
@@ -161,7 +165,7 @@ export default function Secret({ onExit }: { onExit: () => void }) {
           <div className="fv-scroll" style={{ flex: 1, overflowY: "auto" }}>
             {sub === "dashboard" && <>
               <div style={{ padding: phone ? "14px 14px 0" : "18px 32px 0" }}><MaturityNotice dataset={ds} onOpen={() => setSub("liquidity")} /></div>
-              <Dashboard view={view} onOpen={open} range={range} setRange={setRange} />
+              <Dashboard view={view} onOpen={open} range={range} setRange={setRange} includeEstate={includeEstate} setIncludeEstate={setIncludeEstate} includeOther={includeOther} setIncludeOther={setIncludeOther} />
               {/* 两本账的走势叠在一起看——只有解锁了独立管理的这一屏同时握着两边的数据 */}
               {data && <SecretOverlay secret={ds} main={data.dataset} />}
             </>}

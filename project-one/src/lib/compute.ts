@@ -4,6 +4,7 @@
 import type { AccountMeta, Category, Dataset, Snapshot } from "../data/types";
 import { fmt, fmtSigned, fmtWan, fmtPct } from "./format";
 import { collapseStatisticalMonths, latestClosedMonthEnd, periodOf, snapshotMonth, statisticalMonthKey } from "./statMonth";
+import { inAssetPackage } from "./assetPackages";
 
 export type RangeKey = "3m" | "1y" | "all";
 
@@ -25,10 +26,14 @@ export const CAT_ORDER: Category[] = ["liquid", "invest", "estate", "fixed", "de
 export function trustEnabled(ds: Dataset): boolean {
   return ds.features?.trust !== false;
 }
+/** 仪表板的临时汇总口径。两个资产包默认独立统计，不改账户和快照。 */
+export interface TotalOptions { includeEstate?: boolean; includeOther?: boolean }
 /** 这个账户算不算进家庭总资产（净资产、总资产/负债、资产构成、净值曲线） */
-export function countsInTotal(ds: Dataset, a: AccountMeta): boolean {
-  if (a.cat === "estate" || !!a.property) return a.includeInTotal === true;
-  return !(a.offBalance && trustEnabled(ds));
+export function countsInTotal(ds: Dataset, a: AccountMeta, options: TotalOptions = {}): boolean {
+  if (a.offBalance && trustEnabled(ds)) return false;
+  if (inAssetPackage(a, "estate")) return options.includeEstate === true;
+  if (inAssetPackage(a, "fixed")) return options.includeOther === true;
+  return true;
 }
 
 /** 加 n 个月，并把「1月31日 + 1个月」这种夹到当月最后一天，不要溢出到 3 月 */
@@ -157,9 +162,9 @@ export function accountSeries(ds: Dataset, id: string): { date: string; period?:
  *  正确语义是沿用它最近一次记录的余额（跟 addSnapshot 手工建快照时的结转一致）；
  *  账户第一次出现之前才算 0（那时候它还不存在）。
  *  真要让一个账户从历史里消失，用 deleteAccount——那会把它从所有快照里删干净。 */
-export function netSeries(ds: Dataset): { date: string; period?: string; v: number }[] {
+export function netSeries(ds: Dataset, options: TotalOptions = {}): { date: string; period?: string; v: number }[] {
   const snaps = [...ds.snapshots].sort((a, b) => a.date.localeCompare(b.date));
-  const accs = ds.accounts.filter((a) => countsInTotal(ds, a));   // 独立运营资产不进家庭净值曲线
+  const accs = ds.accounts.filter((a) => countsInTotal(ds, a, options));
   const carried: Record<string, number> = {};
   return snaps.map((s) => {
     let sum = 0;
@@ -266,6 +271,8 @@ export function buildChart(
 export interface UIState {
   range: RangeKey;
   selectedId: string;
+  includeEstate?: boolean;
+  includeOther?: boolean;
 }
 
 export function buildView(ds: Dataset, ui: UIState) {
@@ -278,7 +285,8 @@ export function buildView(ds: Dataset, ui: UIState) {
   for (const a of accs) latest[a.id] = lastBalance(ds.snapshots, a.id);
 
   // 独立运营资产（家族信托这类）不进总资产/负债/净资产/资产构成，单独成块
-  const inTotal = accs.filter((a) => countsInTotal(ds, a));
+  const totalOptions = { includeEstate: ui.includeEstate, includeOther: ui.includeOther };
+  const inTotal = accs.filter((a) => countsInTotal(ds, a, totalOptions));
   const offAccs = trustEnabled(ds) ? accs.filter((a) => a.offBalance && a.cat !== "estate" && !a.property) : [];
 
   const totalAssets = inTotal.reduce((s, a) => s + Math.max(0, latest[a.id]), 0);
@@ -291,7 +299,7 @@ export function buildView(ds: Dataset, ui: UIState) {
   const netPct = netPrev ? netDelta / Math.abs(netPrev) : 0;
 
   // ---- 趋势 ----
-  const fullNet = collapseMonthly(netSeries(ds));
+  const fullNet = collapseMonthly(netSeries(ds, totalOptions));
   const series = filterRange(fullNet, ui.range);
   const tc = buildChart(series.map((p) => p.v), 600, 200, 44, 8, 16, 30);
   const trendXLabels = pickXLabels(series.map((p) => ymLabel(p.date, p.period)), tc.pts);
@@ -366,7 +374,7 @@ export function buildView(ds: Dataset, ui: UIState) {
   // ---- 账户视图映射（分组与全部排序共用）----
   const mkAcc = (a: AccountMeta, i: number) => {
     const bal = latest[a.id];
-    const pct = countsInTotal(ds, a) && totalAssets ? (Math.abs(bal) / totalAssets) * 100 : 0;
+    const pct = countsInTotal(ds, a, totalOptions) && totalAssets ? (Math.abs(bal) / totalAssets) * 100 : 0;
     const upd = lastDate(ds.snapshots, a.id);
     const wa = upd ? freshness(upd) : null;
     // 本次余额 vs 上一次余额的差值
@@ -396,7 +404,8 @@ export function buildView(ds: Dataset, ui: UIState) {
       deltaColor: delta == null || delta === 0 ? "var(--text-tertiary)" : delta > 0 ? "var(--green)" : "var(--red)",
       prevDate: series.length >= 2 ? series[series.length - 2].date : null,
       offBalance: !!(a.offBalance && trustEnabled(ds) && a.cat !== "estate" && !a.property),
-      estateSeparate: (a.cat === "estate" || !!a.property) && a.includeInTotal !== true,
+      estateSeparate: inAssetPackage(a, "estate") && !countsInTotal(ds, a, totalOptions),
+      otherSeparate: !inAssetPackage(a, "estate") && inAssetPackage(a, "fixed") && !countsInTotal(ds, a, totalOptions),
       lock: lockInfo(a),
     };
   };
@@ -493,6 +502,10 @@ export function buildView(ds: Dataset, ui: UIState) {
     // accountCount = 账户列表里一共有几个（侧边栏徽标、「更多」页用它）；
     // inTotalCount = 其中有几个计入家庭总资产（「总资产」卡下面那行用它，独立运营的不算）
     meta: { vaultName: ds.vaultName, userName: ds.userName, real: !!ds.real, accountCount: accs.length, inTotalCount: inTotal.length },
+    assetOptions: {
+      estate: accs.filter((a) => inAssetPackage(a, "estate") && !a.offBalance).reduce((s, a) => s + Math.max(0, latest[a.id]), 0),
+      other: accs.filter((a) => !inAssetPackage(a, "estate") && inAssetPackage(a, "fixed") && !(a.offBalance && trustEnabled(ds))).reduce((s, a) => s + Math.max(0, latest[a.id]), 0),
+    },
     totals: {
       totalAssets: fmt(totalAssets),
       totalLiabilities: fmt(totalLiab),
@@ -527,7 +540,8 @@ export function buildView(ds: Dataset, ui: UIState) {
       type: daComp,
       color: da.color,
       offBalance: !!da.id && !!(da.offBalance && trustEnabled(ds) && da.cat !== "estate" && !da.property),
-      estateSeparate: !!da.id && (da.cat === "estate" || !!da.property) && da.includeInTotal !== true,
+      estateSeparate: !!da.id && inAssetPackage(da, "estate") && !countsInTotal(ds, da, totalOptions),
+      otherSeparate: !!da.id && !inAssetPackage(da, "estate") && inAssetPackage(da, "fixed") && !countsInTotal(ds, da, totalOptions),
       lock: da.id ? lockInfo(da) : null,
       ratePct: da.rate != null && da.rate !== 0 ? (da.rate * 100).toFixed(2) + "%" : null,
       owner: da.owner ?? "全家",
