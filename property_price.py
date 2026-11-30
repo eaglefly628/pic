@@ -51,12 +51,9 @@ def fetch_price(url, community, city=""):
     page = raw.decode("utf-8", "replace")
     title_match = re.search(r"<title[^>]*>(.*?)</title>", page, re.I | re.S)
     title = html.unescape(re.sub(r"<[^>]+>", "", title_match.group(1))).strip() if title_match else ""
-    name = re.sub(r"\s+", "", community)
-    if not title or name not in re.sub(r"\s+", "", title):
-        raise ValueError("来源页面的小区名称与档案不一致，未更新估值")
-    city_name = re.sub(r"[市\s]+$", "", city.strip())
-    if city_name and city_name not in title:
-        raise ValueError("来源页面的城市与档案不一致，未更新估值")
+    if not title:
+        raise ValueError("来源页面缺少小区信息，未更新估值")
+    source_community = re.split(r"详情|房价走势|多少钱一平", title, maxsplit=1)[0].strip() or title
     match = re.search(r'class="top-price"[^>]*>.*?<strong>\s*([\d,]+)\s*</strong>\s*元/㎡.*?小区参考价', page, re.I | re.S)
     if not match:
         raise ValueError("来源页面没有可识别的小区参考价，未更新估值")
@@ -64,4 +61,4 @@ def fetch_price(url, community, city=""):
     if not 100 <= price <= 2_000_000:
         raise ValueError("参考价超出合理范围，未更新估值")
     return {"ok": True, "unitPrice": price, "basis": "reference", "source": url,
-            "sourceLabel": "房天下小区参考价（非成交价）", "community": community.strip()}
+            "sourceLabel": "房天下小区参考价（非成交价）", "sourceCommunity": source_community}
