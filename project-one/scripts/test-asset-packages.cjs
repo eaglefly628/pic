@@ -18,6 +18,7 @@ function loadTs(relative, resolve) {
 }
 const stat = loadTs("lib/statMonth.ts", require);
 const ops = loadTs("vault/ops.ts", (name) => name === "../ui" ? { uid: () => "new-asset" } : stat);
+const compute = loadTs("lib/compute.ts", () => ({}));
 
 const house = { id: "house", name: "自住房", cat: "estate", type: "房产" };
 const jewelry = { id: "jewelry", name: "首饰", cat: "fixed", type: "金银首饰", otherAsset: { kind: "jewelry" } };
@@ -27,6 +28,10 @@ const ds = { accounts: [house, jewelry, pension], snapshots: [
   { date: "2026-11-15", balances: { house: 3000000, pension: 100000, jewelry: 50000 }, touched: ["jewelry"] },
   { date: "2026-11-29", balances: { house: 3200000, pension: 100000, jewelry: 50000 }, touched: ["house"] },
 ] };
+assert.equal(compute.countsInTotal(ds, house), false, "旧房产默认仅在房产资产包统计");
+assert.equal(compute.countsInTotal(ds, { ...house, includeInTotal: true }), true, "明确开启后房产计入家庭总资产");
+assert.equal(compute.countsInTotal({ ...ds, features: { trust: false } }, house), false, "关掉信托功能不改变房产的独立统计设置");
+assert.equal(compute.countsInTotal(ds, jewelry), true, "其他资产仍按原规则计入");
 assert.equal(balanceAt(ds, "jewelry", "2026-10-31"), undefined, "新资产不倒填旧月份");
 assert.equal(inAssetPackage(pension, "fixed"), true, "已有养老金账户在资产包里出现");
 assert.deepEqual(packageTrend(ds, "estate"), [

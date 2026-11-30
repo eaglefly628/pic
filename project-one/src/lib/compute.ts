@@ -27,6 +27,7 @@ export function trustEnabled(ds: Dataset): boolean {
 }
 /** 这个账户算不算进家庭总资产（净资产、总资产/负债、资产构成、净值曲线） */
 export function countsInTotal(ds: Dataset, a: AccountMeta): boolean {
+  if (a.cat === "estate" || !!a.property) return a.includeInTotal === true;
   return !(a.offBalance && trustEnabled(ds));
 }
 
@@ -278,7 +279,7 @@ export function buildView(ds: Dataset, ui: UIState) {
 
   // 独立运营资产（家族信托这类）不进总资产/负债/净资产/资产构成，单独成块
   const inTotal = accs.filter((a) => countsInTotal(ds, a));
-  const offAccs = trustEnabled(ds) ? accs.filter((a) => a.offBalance) : [];
+  const offAccs = trustEnabled(ds) ? accs.filter((a) => a.offBalance && a.cat !== "estate" && !a.property) : [];
 
   const totalAssets = inTotal.reduce((s, a) => s + Math.max(0, latest[a.id]), 0);
   const totalLiab = inTotal.reduce((s, a) => s + Math.min(0, latest[a.id]), 0);
@@ -365,7 +366,7 @@ export function buildView(ds: Dataset, ui: UIState) {
   // ---- 账户视图映射（分组与全部排序共用）----
   const mkAcc = (a: AccountMeta, i: number) => {
     const bal = latest[a.id];
-    const pct = totalAssets ? (Math.abs(bal) / totalAssets) * 100 : 0;
+    const pct = countsInTotal(ds, a) && totalAssets ? (Math.abs(bal) / totalAssets) * 100 : 0;
     const upd = lastDate(ds.snapshots, a.id);
     const wa = upd ? freshness(upd) : null;
     // 本次余额 vs 上一次余额的差值
@@ -394,7 +395,8 @@ export function buildView(ds: Dataset, ui: UIState) {
       deltaText: delta == null ? "首次" : delta === 0 ? "持平" : fmtSigned(delta),
       deltaColor: delta == null || delta === 0 ? "var(--text-tertiary)" : delta > 0 ? "var(--green)" : "var(--red)",
       prevDate: series.length >= 2 ? series[series.length - 2].date : null,
-      offBalance: !countsInTotal(ds, a),          // 独立运营：列表里打个标，说明它没进总数
+      offBalance: !!(a.offBalance && trustEnabled(ds) && a.cat !== "estate" && !a.property),
+      estateSeparate: (a.cat === "estate" || !!a.property) && a.includeInTotal !== true,
       lock: lockInfo(a),
     };
   };
@@ -524,7 +526,8 @@ export function buildView(ds: Dataset, ui: UIState) {
       name: da.name,
       type: daComp,
       color: da.color,
-      offBalance: !!da.id && !countsInTotal(ds, da),
+      offBalance: !!da.id && !!(da.offBalance && trustEnabled(ds) && da.cat !== "estate" && !da.property),
+      estateSeparate: !!da.id && (da.cat === "estate" || !!da.property) && da.includeInTotal !== true,
       lock: da.id ? lockInfo(da) : null,
       ratePct: da.rate != null && da.rate !== 0 ? (da.rate * 100).toFixed(2) + "%" : null,
       owner: da.owner ?? "全家",

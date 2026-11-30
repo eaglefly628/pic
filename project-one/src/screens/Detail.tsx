@@ -27,6 +27,7 @@ export default function Detail({ view, account, onSaveLiquidity, onAddSnapshot, 
             <h1 style={{ fontSize: phone ? 18 : 21, fontWeight: 600, color: "var(--text-primary)", minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{d.name}</h1>
             <span style={{ fontSize: 11, color: "var(--text-secondary)", background: "var(--fill-quaternary)", padding: "3px 9px", borderRadius: 6 }}>{d.type}</span>
             {d.offBalance && <span style={{ fontSize: 11, fontWeight: 600, color: "var(--accent)", background: "var(--accent-soft)", padding: "3px 9px", borderRadius: 6, whiteSpace: "nowrap" }}>独立运营</span>}
+            {d.estateSeparate && <span style={{ fontSize: 11, fontWeight: 600, color: "var(--accent)", background: "var(--accent-soft)", padding: "3px 9px", borderRadius: 6, whiteSpace: "nowrap" }}>房产单独统计</span>}
           </div>
           <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 4 }}>{d.sub}</div>
         </div>
@@ -42,12 +43,12 @@ export default function Detail({ view, account, onSaveLiquidity, onAddSnapshot, 
         </div>
       </div>
 
-      {(d.offBalance || d.lock) && (
+      {(d.offBalance || d.estateSeparate || d.lock) && (
         <div className="fv-rise" style={{ ...rise(40), ...card, padding: phone ? "16px 16px" : "18px 24px", marginBottom: phone ? 14 : 18 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: d.lock ? 12 : 0 }}>
-            <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)" }}>独立运营</div>
+            <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)" }}>{d.estateSeparate ? "房产资产" : "独立运营"}</div>
             <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>
-              {d.offBalance ? "不计入净资产、总资产/负债和资产构成，在仪表盘单独列示" : "计入家庭总资产"}
+              {d.estateSeparate ? "仅在房产资产包统计，不计入家庭总资产及净资产" : d.offBalance ? "不计入净资产、总资产/负债和资产构成，在仪表盘单独列示" : "计入家庭总资产"}
             </div>
             <div style={{ flex: 1, minWidth: 0 }} />
             {d.ratePct && <span style={{ fontSize: 12, color: "var(--text-secondary)", whiteSpace: "nowrap" }}>年化 <strong style={{ color: "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>{d.ratePct}</strong></span>}

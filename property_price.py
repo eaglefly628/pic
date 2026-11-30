@@ -7,9 +7,20 @@ from urllib.parse import urlsplit
 
 def _allowed(url):
     parts = urlsplit(url)
-    return (parts.scheme == "https" and parts.hostname == "m.fang.com"
-            and bool(re.fullmatch(r"/xiaoqu/[a-z]{2,12}/\d+\.html", parts.path))
+    mobile = parts.hostname == "m.fang.com" and bool(re.fullmatch(r"/xiaoqu/[a-z]{2,12}/\d+\.html", parts.path))
+    desktop = parts.hostname == "fangjia.fang.com" and bool(re.fullmatch(r"/[a-z]{2,12}/process/\d+\.htm", parts.path))
+    return (parts.scheme == "https" and parts.port in (None, 443) and (mobile or desktop)
             and not parts.username and not parts.password and not parts.query and not parts.fragment)
+
+
+def _mobile_url(url):
+    parts = urlsplit(url)
+    if parts.hostname == "m.fang.com":
+        return url
+    match = re.fullmatch(r"/([a-z]{2,12})/process/(\d+)\.htm", parts.path)
+    if not match:
+        raise ValueError("房天下小区链接格式不正确")
+    return f"https://m.fang.com/xiaoqu/{match.group(1)}/{match.group(2)}.html"
 
 
 class _RestrictedRedirect(urllib.request.HTTPRedirectHandler):
@@ -21,17 +32,17 @@ class _RestrictedRedirect(urllib.request.HTTPRedirectHandler):
 
 def fetch_price(url, community, city=""):
     if not isinstance(url, str) or not _allowed(url):
-        raise ValueError("请使用房天下手机端小区详情页链接（m.fang.com/xiaoqu/...）")
+        raise ValueError("请使用房天下小区详情页或查房价页面链接")
     if not isinstance(community, str) or not community.strip() or len(community) > 80:
         raise ValueError("请先填写小区名称")
     if not isinstance(city, str) or len(city) > 40:
         raise ValueError("城市名称无效")
-    request = urllib.request.Request(url, headers={
+    request = urllib.request.Request(_mobile_url(url), headers={
         "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148",
         "Accept": "text/html",
     })
     opener = urllib.request.build_opener(_RestrictedRedirect())
-    with opener.open(request, timeout=10) as response:
+    with opener.open(request, timeout=20) as response:
         if not _allowed(response.geturl()):
             raise ValueError("价格来源跳转到未允许的网站")
         raw = response.read(800_001)

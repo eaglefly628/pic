@@ -49,6 +49,7 @@ export function AccountEditor({ open, initial, trustOn, onClose, onSubmit }: {
   const [balance, setBalance] = useState("");
   const [ratePct, setRatePct] = useState("");
   const [offBalance, setOffBalance] = useState(false);
+  const [includeEstateInTotal, setIncludeEstateInTotal] = useState(false);
   const [lockStart, setLockStart] = useState("");
   const [lockMonths, setLockMonths] = useState("0");
 
@@ -59,6 +60,7 @@ export function AccountEditor({ open, initial, trustOn, onClose, onSubmit }: {
     setColor(initial?.color ?? PALETTE[0]); setBalance("");
     setRatePct(initial?.rate != null ? String(+(initial.rate * 100).toFixed(4)) : "");
     setOffBalance(!!initial?.offBalance);
+    setIncludeEstateInTotal(initial?.includeInTotal === true);
     setLockStart(initial?.lockStart ?? "");
     setLockMonths(String(initial?.lockMonths ?? 0));
   }, [open, initial]);
@@ -77,7 +79,7 @@ export function AccountEditor({ open, initial, trustOn, onClose, onSubmit }: {
   const months = Number(lockMonths) || 0;
   // 编辑老数据时，存着的期限可能不在预设里（比如从别处导入的 18 个月），补一个选项进去
   const lockOpts = LOCKS.some((o) => o.value === lockMonths) ? LOCKS : [{ value: lockMonths, label: `${months} 个月` }, ...LOCKS];
-  const showTrust = !!trustOn && (cat === "trust" || offBalance);
+  const showTrust = !!trustOn && cat !== "estate" && (cat === "trust" || offBalance);
 
   const submit = () => {
     if (!name.trim()) return;
@@ -87,6 +89,7 @@ export function AccountEditor({ open, initial, trustOn, onClose, onSubmit }: {
         color, rate: (parseFloat(ratePct) || 0) / 100,
         // 功能没开时不写这些字段，免得关着开关也悄悄往数据里塞东西
         ...(trustOn ? { offBalance, lockStart: months > 0 ? lockStart || undefined : undefined, lockMonths: months || undefined } : {}),
+        ...(cat === "estate" ? { includeInTotal: includeEstateInTotal } : {}),
       },
       parseNum(balance)
     );
@@ -119,6 +122,8 @@ export function AccountEditor({ open, initial, trustOn, onClose, onSubmit }: {
           ))}
         </div>
       </Field>
+
+      {cat === "estate" && <div style={{ marginBottom: 12 }}><Switch checked={includeEstateInTotal} onChange={setIncludeEstateInTotal} label="计入家庭总资产（默认关闭）" /></div>}
 
       {showTrust && (
         <div style={{ marginTop: 4, padding: "13px 14px", borderRadius: 11, background: "var(--fill-quaternary)", border: "0.5px solid var(--separator)" }}>
