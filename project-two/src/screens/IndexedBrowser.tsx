@@ -355,10 +355,12 @@ export function MediaList({ scope, scopeKey, title, initialKind = "all", initial
         <div role="dialog" aria-modal="true" aria-label="影像详情" onClick={() => setChosen(null)}
           style={{ position: "fixed", inset: 0, zIndex: 80, background: "rgba(0,0,0,.56)", display: "grid", placeItems: "center", padding: 20 }}>
           <div onClick={(e) => e.stopPropagation()} style={{ ...card, maxWidth: 610, width: "100%", padding: 24 }}>
-            <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+            <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
               <strong style={{ color: "var(--text-primary)", overflowWrap: "anywhere", flex: 1 }}>{chosen.name}</strong>
               <button style={button} onClick={() => move(-1)} disabled={chosenIndex <= 0} aria-label="上一项">←</button>
               <button style={button} onClick={() => move(1)} disabled={!data || chosenIndex >= data.items.length - 1} aria-label="下一项">→</button>
+              <a href={`/api/photos/browse/download?${new URLSearchParams({ path: chosen.relPath })}`}
+                download={chosen.name} style={{ ...button, textDecoration: "none" }}>下载原文件到 Mac</a>
               <button style={{ ...button, color: "var(--red)" }} onClick={() => void removeChosen()} disabled={trashBusy}>移到回收站</button>
               <button style={button} onClick={() => beginArchive([chosen.relPath])}>选择时间归档…</button>
               {chosen.kind === "image" && <button style={button} onClick={() => setPersonItem(chosen)}>添加人物…</button>}

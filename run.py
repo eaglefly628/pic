@@ -1375,32 +1375,38 @@ def photo_browse_preview(params):
         _PHOTO_PREVIEW_LIMIT.release()
 
 
-def photo_browse_video(params):
-    """仅允许读取当前索引里的活跃视频，供浏览器按字节范围播放。"""
+def photo_browse_original(params, kind=None):
+    """仅允许读取当前索引里的活跃原片或视频。"""
     rel_path = str((params.get("path") or [""])[0])
     if not rel_path.startswith("家庭影像库/") or len(rel_path) > 1600:
-        raise ValueError("视频路径无效")
+        raise ValueError("影像路径无效")
     uri = PHOTO_INDEX_DB.resolve().as_uri() + "?mode=ro"
     with sqlite3.connect(uri, uri=True, timeout=5) as conn:
         sid = _photo_browse_source(conn)
         row = conn.execute(
             """SELECT sources.root,media_files.size,media_files.mtime_ns,media_files.inode
                FROM media_files JOIN sources ON sources.id=media_files.source_id
-               WHERE media_files.source_id=? AND rel_path=? AND status='active' AND kind='video'""",
-            (sid, rel_path),
+               WHERE media_files.source_id=? AND rel_path=? AND status='active'
+                 AND kind IN ('image', 'video') AND (? IS NULL OR kind=?)""",
+            (sid, rel_path, kind, kind),
         ).fetchone() if sid is not None else None
     if not row:
-        raise FileNotFoundError("索引中没有这段视频")
+        raise FileNotFoundError("索引中没有这项影像")
     root = Path(row[0]).resolve()
     if sys.platform == "darwin" and str(root).startswith("/Volumes/") and not os.path.ismount(root):
         raise FileNotFoundError("S300 当前未挂载")
     path = (root / rel_path).resolve()
     if not path.is_relative_to(root) or not path.is_file():
-        raise FileNotFoundError("视频当前不可读取")
+        raise FileNotFoundError("原文件当前不可读取")
     current = path.stat()
     if current.st_size != row[1] or current.st_mtime_ns != row[2] or (row[3] and current.st_ino != row[3]):
-        raise ValueError("视频与索引中的文件版本不一致")
+        raise ValueError("原文件与索引中的文件版本不一致")
     return path, current.st_size, mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+
+
+def photo_browse_video(params):
+    """供浏览器按字节范围播放已索引的活跃视频。"""
+    return photo_browse_original(params, kind="video")
 
 
 def _photo_trash_schema(conn):
@@ -3400,6 +3406,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
             self.wfile.write(data)
+            return
+        if bare == "/api/photos/browse/download":
+            from urllib.parse import urlparse, parse_qs, quote
+            try:
+                path, size, _ = photo_browse_original(parse_qs(urlparse(self.path).query))
+                media = path.open("rb")
+                opened = os.fstat(media.fileno())
+                current = path.stat()
+                if (opened.st_size, opened.st_mtime_ns, opened.st_ino) != (size, current.st_mtime_ns, current.st_ino):
+                    media.close()
+                    raise ValueError("原文件在下载前发生了变化")
+            except FileNotFoundError:
+                self.send_error(404); return
+            except (ValueError, OSError, sqlite3.Error):
+                self.send_error(422); return
+            with media:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Disposition", f"attachment; filename=\"download\"; filename*=UTF-8''{quote(path.name, safe='')}")
+                self.send_header("Content-Length", str(size))
+                self.send_header("Cache-Control", "private, no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                try:
+                    while block := media.read(1024 * 1024):
+                        self.wfile.write(block)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
             return
         if bare == "/api/photos/browse/video":
             from urllib.parse import urlparse, parse_qs
