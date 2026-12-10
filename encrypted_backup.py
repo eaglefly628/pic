@@ -20,6 +20,14 @@ from health_archive import HealthArchive, validate
 
 MAGIC = b'FAMILY-HOME-ENC-1\n'
 ORIGINALS_MAGIC = b'FAMILY-HEALTH-ORIGINALS-1\n'
+LOCAL_BACKUP_KEEP = 3
+
+
+def _retain_recent(directory: Path, pattern: str) -> None:
+    """每类密文在本机只保留最近三份；已上传的月份不受影响。"""
+    files = sorted(directory.glob(pattern), key=lambda path: (path.stat().st_mtime_ns, path.name))
+    for old in files[:-LOCAL_BACKUP_KEEP]:
+        old.unlink()
 
 def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
@@ -132,6 +140,7 @@ def create_snapshot(data_dir: Path, health_root: Path) -> dict:
     finally:
         if os.path.exists(temp_name): os.unlink(temp_name)
     summary = extract(target, key_path)
+    _retain_recent(backup_dir, 'family-full-*.homeenc')
     return {'ok': True, 'path': str(target), 'key_path': str(key_path), **summary}
 
 def verify_originals(path: Path, key_path: Path, include_manifest: bool = False) -> dict:
@@ -196,7 +205,9 @@ def create_originals_snapshot(data_dir: Path, health_root: Path) -> dict:
         os.replace(temp_name, target)
     finally:
         if os.path.exists(temp_name): os.unlink(temp_name)
-    return {'ok': True, 'path': str(target), 'key_path': str(key_path), **verify_originals(target, key_path)}
+    summary = verify_originals(target, key_path)
+    _retain_recent(backup_dir, 'health-originals-*.homeenc')
+    return {'ok': True, 'path': str(target), 'key_path': str(key_path), **summary}
 
 def restore_originals(path: Path, key_path: Path, health_root: Path) -> dict:
     verified = verify_originals(path, key_path)

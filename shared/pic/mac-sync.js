@@ -28,7 +28,10 @@ export function createMacSync({dataDir,healthDir=path.join(dataDir,'health'),saf
    if(!known&&remoteVersion>0){const incoming=local.backup_versions?.[d];if(!Number.isSafeInteger(incoming))throw Error(d+' 本机备份缺少版本号，先完成旧库基线迁移');if(incoming===remoteVersion&&localHash!==cloud.hashes[d])throw Error(d+' 同版本内容冲突，未自动覆盖');actions[d]=incoming>remoteVersion?'push':incoming===remoteVersion?'unchanged':'pull';parts[d]=actions[d]==='pull'?domainBundle(remote,d):localPart;}else if(known&&remoteVersion>known.version){actions[d]='pull';parts[d]=domainBundle(remote,d);}else{actions[d]=(!known||dirty)?'push':'unchanged';parts[d]=localPart;}
    if(d!=='finance'&&actions[d]==='push'&&!remoteVersion&&cloud.legacyVersion)throw Error('请先打开新版飞鸟网页，完成旧整屋快照的版本分区迁移，再同步 Mac');
   }
-  await fs.mkdir(path.join(dataDir,'backups/version-conflicts'),{recursive:true});await atomic(path.join(dataDir,'backups/version-conflicts/pre-sync-'+Date.now()+'.home'),local);
+  const conflictDir=path.join(dataDir,'backups/version-conflicts');
+  await fs.mkdir(conflictDir,{recursive:true});await atomic(path.join(conflictDir,'pre-sync-'+Date.now()+'.home'),local);
+  const conflictCopies=(await fs.readdir(conflictDir)).filter(name=>/^pre-sync-\d+\.home$/.test(name)).sort();
+  for(const name of conflictCopies.slice(0,-3))await fs.unlink(path.join(conflictDir,name));
   for(const d of DOMAINS){if(actions[d]==='push'){const state=cloud.states[d],version=Math.max(state.revision+1,local.backup_versions?.[d]||0,config.domains[d]?.version||0,d==='finance'?cloud.legacyVersion+1:1);const manifest=await uploadSnapshot(parts[d],cloud.keys[d],cloud.manifests[d],async(id,bytes)=>api('objects/'+id,{method:'PUT',headers:{'content-type':'application/octet-stream'},body:bytes}));const envelope=await cloud.encrypt(manifest,d);const result=await(await api(d+'-state',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({baseVersion:state.revision,version,envelope})})).json();cloud.states[d]={...result,envelope};}
    config.domains[d]={version:cloud.states[d].revision,localHash:hash(stableJSON(parts[d]))};
   }

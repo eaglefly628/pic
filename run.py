@@ -57,7 +57,7 @@ MOUNTS = {
     "/dev": (ROOT / "project-four" / "dist"),
 }
 PORT = int(os.environ.get("HOME_PORT") or 5180)
-BACKUP_KEEP = 40   # 磁盘上保留的历史备份份数（轮转）
+BACKUP_KEEP = 3   # 每类本机备份最多保留最近三份
 
 
 def app_version() -> str:
@@ -2203,6 +2203,13 @@ def photo_index_backup():
             if temp_path.exists():
                 temp_path.unlink()
 
+    with sqlite3.connect(local_path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True) as snapshot:
+        if snapshot.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+            raise ValueError("照片索引备份校验失败，旧备份已保留")
+    for old in sorted(local_dir.glob("photo-index-*.sqlite3"), key=lambda p: p.stat().st_mtime)[:-BACKUP_KEEP]:
+        with contextlib.suppress(OSError):
+            old.unlink()
+
     try:
         uri = PHOTO_INDEX_DB.resolve().as_uri() + "?mode=ro"
         with sqlite3.connect(uri, uri=True, timeout=3) as conn:
@@ -2219,6 +2226,9 @@ def photo_index_backup():
         remote_temp = remote_path.with_suffix(".uploading")
         shutil.copy2(local_path, remote_temp)
         os.replace(remote_temp, remote_path)
+        for old in sorted(remote_dir.glob("photo-index-*.sqlite3"), key=lambda p: p.stat().st_mtime)[:-BACKUP_KEEP]:
+            with contextlib.suppress(OSError):
+                old.unlink()
         return {"ok": True, "bytes": local_path.stat().st_size, "localPath": str(local_path), "remotePath": str(remote_path)}
     except Exception as exc:
         return {"ok": False, "error": f"本机备份已保存，但尚未上传到 S300：{exc}",
@@ -2594,48 +2604,16 @@ def _order_of(f: Path):
 
 
 def _prune_backups():
-    """分层保留，而不是只留最近 40 次。
-    原来的问题：编辑得勤的时候 40 次只够半小时，一次错误状态能把所有好的历史全部滚掉。
-    现在：最近 BACKUP_KEEP 次全留；再往前每天留当天最后一份、留 30 天；再往前每周留一份、留 12 周。
-    手动的安全副本（keep- 开头，恢复前自动存的）单独计数，留最近 10 份，不参与上面的轮转。"""
+    """自动历史与恢复前安全副本各保留最近三份。"""
     d = DATA_DIR / "backups"
     auto = sorted([f for f in d.glob("*.home") if not f.name.startswith("keep-")], key=_order_of)
-    keep = set(auto[-BACKUP_KEEP:])
-    # 按天 / 按周分桶，各桶取最后一份
-    by_day, by_week = {}, {}
-    for f in auto:
-        st = _stamp_of(f)
-        day = st[:8]
-        try:
-            t = time.strptime(day, "%Y%m%d")
-            week = time.strftime("%G-%V", t)
-        except Exception:
-            week = day[:6]
-        by_day[day] = f          # 同一天后面的覆盖前面的 → 留当天最后一份
-        by_week[week] = f
-    now = time.time()
-    for day, f in by_day.items():
-        try:
-            age = (now - time.mktime(time.strptime(day, "%Y%m%d"))) / 86400
-        except Exception:
-            age = 0
-        if age <= 30:
-            keep.add(f)
-    weeks = sorted(by_week.keys())[-12:]
-    for w in weeks:
-        keep.add(by_week[w])
-    for f in auto:
-        if f not in keep:
-            try:
-                f.unlink()
-            except Exception:
-                pass
-    manual = sorted([f for f in d.glob("keep-*.home")], key=_order_of)
-    for f in manual[:-10]:
-        try:
+    for f in auto[:-BACKUP_KEEP]:
+        with contextlib.suppress(OSError):
             f.unlink()
-        except Exception:
-            pass
+    manual = sorted([f for f in d.glob("keep-*.home")], key=_order_of)
+    for f in manual[:-BACKUP_KEEP]:
+        with contextlib.suppress(OSError):
+            f.unlink()
 
 
 def backup_keep(raw: bytes) -> dict:

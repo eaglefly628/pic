@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """备份安全回归测试——不起服务器，直接调 run.py 里的函数，数据目录用临时目录（不碰真实数据）。
-  ① 分层保留：最近 40 次全留；30 天内每天留当天最后一份；12 周每周留一份；keep- 安全副本单独留 10 份
+  ① 自动历史和 keep- 安全副本各只保留最近 3 份
   ② 乐观并发：备份版本基线 比磁盘旧 → 拒绝(stale)，磁盘不动；内容没变 → unchanged；老客户端不能覆盖且留冲突副本
   ③ 备份版本基线 只用于校验、不落盘
   ④ backup_get 防目录穿越（../、绝对路径、backups/ 外的软链接都拿不到）
@@ -47,8 +47,8 @@ def stamp(day: dt.date, hh: int, mm: int = 0) -> str:
     return f"{day:%Y%m%d}-{hh:02d}{mm:02d}00"
 
 
-# ───────── ① 分层保留 ─────────
-print("① 分层保留")
+# ───────── ① 三份轮转 ─────────
+print("① 三份轮转")
 shutil.rmtree(BK); BK.mkdir()
 today = dt.date.today()
 auto_files = {}   # name -> (day, stamp)
@@ -72,38 +72,11 @@ run._prune_backups()
 
 remaining = {f.name for f in BK.glob("*.home")}
 by_stamp = sorted(auto_files.items(), key=lambda kv: kv[1][1])
-last40 = {name for name, _ in by_stamp[-40:]}
-check(last40 <= remaining, f"最近 40 次全部保留（{len(last40 & remaining)}/40）")
-# 30 天内每天最后一份
-day_last = {}
-for name, (day, st) in by_stamp:
-    day_last[day] = name          # 升序遍历，后者覆盖前者 = 当天最后一份
-daily_expected = {day_last[today - dt.timedelta(days=o)] for o in range(0, 30)}
-check(daily_expected <= remaining, f"30 天内每天最后一份保留（{len(daily_expected & remaining)}/{len(daily_expected)}）")
-# 12 周每周最后一份
-week_last = {}
-for name, (day, st) in by_stamp:
-    y, w, _ = day.isocalendar()
-    week_last[(y, w)] = name
-weekly_expected = {week_last[k] for k in sorted(week_last)[-12:]}
-check(weekly_expected <= remaining, f"最近 12 周每周最后一份保留（{len(weekly_expected & remaining)}/12）")
-# 边界日（第 30/31 天）随当天时刻可能算进也可能算不进，不做断言；其它都该删
-boundary = {day_last[today - dt.timedelta(days=o)] for o in (30, 31)}
-allowed = last40 | daily_expected | weekly_expected | boundary
-extra = {n for n in remaining if n in auto_files and n not in allowed}
-check(not extra, f"没有多留其它自动备份（多留 {len(extra)} 份）")
-# 具体抽查：60 天前那天的第一份该删，那周最后一份该留
-d60 = today - dt.timedelta(days=60)
-first_of_d60 = AUTO.format(stamp(d60, 9))
-check(first_of_d60 not in remaining, "60 天前当天的第一份已删")
-y, w, _ = d60.isocalendar()
-check(week_last[(y, w)] in remaining, "60 天前那一周的最后一份仍在")
-d100 = today - dt.timedelta(days=100)
-check(AUTO.format(stamp(d100, 17)) not in remaining, "100 天前（超过 12 周）的已删")
-# keep-
+expected_auto = {name for name, _ in by_stamp[-run.BACKUP_KEEP:]}
+check({n for n in remaining if n in auto_files} == expected_auto, "自动备份只留最新三份")
 kept_keep = sorted(n for n in remaining if n.startswith("keep-"))
-expect_keep = sorted(n for _, n in sorted(keep_files)[-10:])
-check(kept_keep == expect_keep, f"安全副本只留最近 10 份（{len(kept_keep)}），且是最新的 10 份")
+expect_keep = sorted(n for _, n in sorted(keep_files)[-run.BACKUP_KEEP:])
+check(kept_keep == expect_keep, "安全副本只留最新三份")
 print(f"  （{total_before} 份 → {len(remaining)} 份）")
 
 # ───────── ② ③ 乐观并发 / 备份版本基线 不落盘 ─────────
