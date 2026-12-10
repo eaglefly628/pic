@@ -9,6 +9,7 @@
   "scripts": {
     "start": "node ../scripts/build-mac-cloud.mjs && node sync-version.js && electron .",
     "mac": "node ../scripts/build-mac-cloud.mjs && node sync-version.js && electron-builder --mac",
+    "mac:install": "npm run mac && python3 install-one-app.py",
     "mac:dir": "node sync-version.js && electron-builder --mac dir"
   },
   "devDependencies": {

@@ -24,6 +24,11 @@ npm install          # 第一次会下载 Electron，约几十 MB
 npm run mac          # 出成品
 ```
 
+日常更新并安装到这台 Mac 时运行 `npm run mac:install`：打包完成后校验新应用，替换
+`/Applications/我家里的一切.app`，启动正式版，并把工程目录中的构建副本移到废纸篓。
+这样启动台只保留一个正式应用入口；`~/Library/Application Support/我家里的一切`
+中的个人数据不会移动。DMG 和 ZIP 安装包仍留在 `desktop/release/`。
+
 完成后，安装包在 `desktop/release/` 里：
 
 - `我家里的一切-0.3.0.dmg` —— 双击打开，把图标拖进「应用程序」即安装。
