@@ -126,6 +126,12 @@ check("baseBackupVersions" not in cur, "③ 备份版本基线 不落盘")
 check(cur.get("dataVersion") == run.DATA_VERSION and cur.get("appVersion") == run.APP_VERSION and cur.get("syncProtocol") == run.SYNC_PROTOCOL, "落盘带 dataVersion / appVersion / syncProtocol")
 check(len(list(BK.glob("我家里的一切-备份-*.home"))) == 2, "两次有效写入 → 两份自动历史备份")
 check(len(list(BK.glob("keep-*.home"))) == 3, "三次被拒（过期、旧客户端、缺基线）的改动各自保留为冲突副本")
+cloud_return = {"__home_backup": 1, "v": 1, "localStorage": {"k": "v2"}, "indexedDB": [],
+                "syncProtocol": run.SYNC_PROTOCOL, "baseBackupVersions": r2["backup_versions"],
+                "backup_versions": {**r2["backup_versions"], "health": 12}}
+synced = run.backup_save(json.dumps(cloud_return).encode())
+check(synced.get("ok") is True and synced["backup_versions"]["health"] == 12,
+      "云端版本高于本机时，使用同步前本机基线可完成落盘")
 
 # ───────── ④ 防穿越 ─────────
 print("④ backup_get 防穿越")

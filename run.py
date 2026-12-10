@@ -2511,7 +2511,12 @@ def _backup_save_locked(raw: bytes) -> dict:
                         "hint": "磁盘上的数据是更新版本的 App 写的，本入口版本偏旧、已拒绝覆盖。请把本入口也更新到最新。"}
             # 内容没变就不更新时间戳——否则多入口会因时间戳变化互相触发无谓的“恢复”。
             # 数据版本落后时不能在这里短路：要让当前客户端把元数据升级，之后旧安装版才会被版本护栏挡住。
-            if _content(old) == new_content and stored_dv >= DATA_VERSION and valid_backup_versions(old.get("backup_versions")):
+            old_versions = old.get("backup_versions")
+            incoming_versions = bundle.get("backup_versions")
+            has_newer_version = (valid_backup_versions(old_versions) and valid_backup_versions(incoming_versions)
+                                 and any(incoming_versions[k] > old_versions[k] for k in old_versions))
+            if (_content(old) == new_content and stored_dv >= DATA_VERSION
+                    and valid_backup_versions(old_versions) and not has_newer_version):
                 return {"ok": True, "savedAt": old.get("savedAt"), "bytes": len(old_raw), "dir": str(DATA_DIR), "unchanged": True, "backup_versions":old.get("backup_versions")}
             # 旧页面不带并发协议，无法证明它读到的是 current.home 的哪个版本。无条件拒绝覆盖，
             # 但把它想写的内容另存为安全副本，避免旧入口里刚做的编辑彻底丢失。

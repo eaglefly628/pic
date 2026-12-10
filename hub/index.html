@@ -267,6 +267,31 @@
   #settings .shint { font-size: 10.5px; color: var(--text3); margin-top: 10px; line-height: 1.8; }
   #settings .sclose { float: right; border: none; background: transparent; cursor: pointer; color: var(--text3); line-height: 0; padding: 2px; }
   #settings .sclose:hover { color: var(--text); }
+  #mac-cloud-panel { position: fixed; inset: 0; margin: auto; width: min(480px, calc(100vw - 32px)); max-height: min(86vh, 720px); overflow: auto; border: 0; border-radius: 20px; padding: 26px 28px; background: var(--card); color: var(--text); box-shadow: 0 24px 70px rgba(80,62,40,0.22); font-family: var(--sans); }
+  #mac-cloud-panel::backdrop { background: rgba(58,46,32,0.3); backdrop-filter: blur(3px); }
+  #mac-cloud-panel .cloud-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  #mac-cloud-panel h3 { font-family: var(--serif); font-size: 18px; font-weight: 500; letter-spacing: 1.6px; }
+  #mac-cloud-panel .cloud-sub { font-size: 11.5px; color: var(--text2); line-height: 1.7; margin: 7px 0 4px; }
+  #mac-cloud-panel .cloud-close { border: 0; background: transparent; color: var(--text3); cursor: pointer; font-size: 22px; line-height: 1; padding: 0 2px; }
+  #mac-cloud-panel .cloud-close:hover { color: var(--text); }
+  #mac-cloud-panel :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  #mac-cloud-panel .cloud-sec { border-top: 0.5px solid var(--sep); padding: 18px 0; }
+  #mac-cloud-panel .cloud-sec:first-of-type { margin-top: 16px; }
+  #mac-cloud-panel .cloud-label { display: block; font-size: 11px; font-weight: 500; letter-spacing: 1.6px; color: var(--text2); margin-bottom: 12px; }
+  #mac-cloud-panel .cloud-status { padding: 13px 14px; border-radius: 10px; background: var(--paper); color: var(--text2); font-size: 12px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #mac-cloud-panel .cloud-status[data-state="success"] { color: #416c48; background: rgba(80,138,85,.11); }
+  #mac-cloud-panel .cloud-status[data-state="error"] { color: #a8443c; background: rgba(178,63,52,.09); }
+  #mac-cloud-panel .cloud-versions { display: flex; flex-wrap: wrap; gap: 8px 14px; color: var(--text3); font-size: 11px; margin-top: 12px; }
+  #mac-cloud-panel .cloud-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  #mac-cloud-panel .cloud-btn { border: 0; border-radius: 10px; padding: 10px 16px; font-size: 12.5px; font-weight: 500; cursor: pointer; background: var(--accent); color: #fff; }
+  #mac-cloud-panel .cloud-btn:disabled { opacity: .5; cursor: default; }
+  #mac-cloud-panel .cloud-note { font-size: 10.5px; color: var(--text3); line-height: 1.8; margin-top: 10px; }
+  #mac-cloud-panel details { border-top: 0.5px solid var(--sep); padding-top: 18px; }
+  #mac-cloud-panel summary { cursor: pointer; color: var(--text2); font-size: 11px; letter-spacing: 1.4px; }
+  #mac-cloud-panel .cloud-field { display: block; font-size: 11px; color: var(--text2); margin-top: 14px; }
+  #mac-cloud-panel .cloud-field input { display: block; width: 100%; height: 40px; margin-top: 7px; padding: 0 13px; border: .5px solid var(--sep); border-radius: 10px; outline: none; background: var(--paper); color: var(--text); font-size: 13px; }
+  #mac-cloud-panel .cloud-field input:focus { border-color: var(--accent); }
+  #mac-cloud-panel .cloud-setup { margin-top: 14px; background: var(--tile); color: var(--text); }
 </style>
 </head>
 <body class="scene-home">
@@ -402,6 +427,12 @@
       </div>
     </div>
   </div>
+  <dialog id="mac-cloud-panel" aria-labelledby="cloud-title">
+    <div class="cloud-head"><div><h3 id="cloud-title">加密云同步</h3><p class="cloud-sub">在这台 Mac 和飞鸟之间同步家庭资料。</p></div><button class="cloud-close" id="cloud-close" type="button" aria-label="关闭">×</button></div>
+    <div class="cloud-sec"><span class="cloud-label">同步状态</span><div class="cloud-status" id="cloud-result" role="status" aria-live="polite">正在检查云端配置…</div><div class="cloud-versions" id="cloud-versions"></div></div>
+    <div class="cloud-sec"><span class="cloud-label">立即同步</span><div class="cloud-actions"><button class="cloud-btn" id="cloud-sync-now" type="button">同步到飞鸟</button></div><p class="cloud-note">理财从 Mac 发布到云端；共享资料和健康档案按版本同步。检测到冲突时会保留本机副本。</p></div>
+    <details id="cloud-config"><summary>云端连接设置</summary><label class="cloud-field">网站根网址<input id="cloud-origin" type="url" value="https://folio-personal-garden-1017.tinyrice9.chatgpt.site/" autocomplete="url"></label><label class="cloud-field">家庭云主密码<input id="cloud-password" type="password" autocomplete="off"></label><button class="cloud-btn cloud-setup" id="cloud-setup" type="button">保存到钥匙串</button></details>
+  </dialog>
   <div id="library">
     <div class="lcard">
       <button class="lclose" id="lclose"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" style="width:14px;height:14px"><path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/></svg></button>
@@ -871,15 +902,16 @@
     }
 
     let saveTail = Promise.resolve();
-    function autoSave(reason) {
-      const task = saveTail.then(() => saveOnce(reason));
+    function autoSave(reason, diskBaseline) {
+      const task = saveTail.then(() => saveOnce(reason, diskBaseline));
       saveTail = task.catch(() => {});
       return task;
     }
-    async function saveOnce(reason) {
+    async function saveOnce(reason, diskBaseline) {
       if (READ_ONLY_NEWER) return { ok: false, readonly: true };   // 只读态：绝不写盘（免得用旧结构覆盖新数据）
       try {
         const bundle = await buildBundle();
+        if (diskBaseline) bundle.baseBackupVersions = diskBaseline;
         const body = JSON.stringify(bundle);
         const sig = sigOf(body);
         if (sig === lastSig && reason !== 'manual') return null;   // 没变化就不重复写
@@ -1186,15 +1218,47 @@
       setInterval(() => autoSave('interval'), 45000);
     })();
 
-    const cloudButton=document.getElementById('cloud-control');
-    cloudButton.addEventListener('click',async()=>{
+    const cloudPanel=document.getElementById('mac-cloud-panel');
+    const cloudResult=document.getElementById('cloud-result');
+    const cloudVersions=document.getElementById('cloud-versions');
+    function cloudMessage(message,state='') { cloudResult.textContent=message; cloudResult.dataset.state=state; }
+    function showCloudVersions(v) { cloudVersions.textContent=v ? `共享资料 ${v.shared ?? 0}　健康档案 ${v.health ?? 0}　家庭理财 ${v.finance ?? 0}` : ''; }
+    document.getElementById('cloud-close').onclick=()=>cloudPanel.close();
+    document.getElementById('cloud-control').addEventListener('click',async()=>{
       if(!window.picCloud){toast('云同步需要新版 Mac App，浏览器本机入口可继续离线使用');return;}
-      let panel=document.getElementById('mac-cloud-panel');if(!panel){panel=document.createElement('dialog');panel.id='mac-cloud-panel';panel.style.cssText='max-width:560px;width:90%;padding:24px;border-radius:14px;border:1px solid #ccc';panel.innerHTML='<h2>加密云同步</h2><p>金融由 Mac 发布，网页只读。共享资料与健康按分区备份版本同步；同版本分叉不自动覆盖。</p><label>网站根网址<input id="cloud-origin" value="https://folio-personal-garden-1017.tinyrice9.chatgpt.site/" style="display:block;width:100%"></label><label>家庭云主密码<input id="cloud-password" type="password" autocomplete="off" style="display:block;width:100%"></label><button id="cloud-setup">保存到钥匙串</button><button id="cloud-sync-now">立即同步</button><button id="cloud-close">关闭</button><pre id="cloud-result" style="white-space:pre-wrap;word-break:break-all"></pre>';document.body.appendChild(panel);
-      const result=panel.querySelector('#cloud-result');panel.querySelector('#cloud-close').onclick=()=>panel.close();
-      panel.querySelector('#cloud-setup').onclick=async e=>{e.target.disabled=true;try{const info=await window.picCloud.setup({origin:panel.querySelector('#cloud-origin').value,password:panel.querySelector('#cloud-password').value});panel.querySelector('#cloud-password').value='';result.textContent='首次使用：将下面公钥交给站点所有者登记（不含私钥）。\n'+JSON.stringify(info,null,2);}catch(err){result.textContent=err.message;}finally{e.target.disabled=false;}};
-      panel.querySelector('#cloud-sync-now').onclick=async e=>{e.target.disabled=true;result.textContent='正在保存本机并检查备份版本…';try{const saved=await autoSave('manual');if(!saved?.ok)throw Error(saved?.hint||saved?.error||'本机备份未完成');const r=await window.picCloud.sync();await applyBundle(r.bundle);localStorage.setItem('home.backupVersions.v2',JSON.stringify(r.backup_versions));result.textContent='同步完成：'+JSON.stringify(r.backup_versions);await autoSave('manual');}catch(err){result.textContent=err.message+'；本机原资料及同步前副本已保留。';}finally{e.target.disabled=false;}};
-      }panel.showModal();
+      cloudPanel.showModal();
+      cloudMessage('正在检查云端配置…');
+      try {
+        const info=await window.picCloud.info();
+        if(info.configured===false){cloudMessage('尚未连接云端，请先填写下方连接设置。');document.getElementById('cloud-config').open=true;}
+        else {cloudMessage('已连接飞鸟，可以开始同步。');showCloudVersions(info.versions);if(info.origin)document.getElementById('cloud-origin').value=info.origin;}
+      } catch(err) {cloudMessage(err.message,'error');}
     });
+    document.getElementById('cloud-setup').onclick=async e=>{
+      e.target.disabled=true;
+      try {
+        const info=await window.picCloud.setup({origin:document.getElementById('cloud-origin').value,password:document.getElementById('cloud-password').value});
+        document.getElementById('cloud-password').value='';
+        cloudMessage('连接设置已保存到 Mac 钥匙串。首次配对请登记此公钥：\n'+info.public_key,'success');
+      } catch(err) {cloudMessage(err.message,'error');}
+      finally {e.target.disabled=false;}
+    };
+    document.getElementById('cloud-sync-now').onclick=async e=>{
+      e.target.disabled=true;cloudMessage('正在保存本机并检查备份版本…');
+      try {
+        const saved=await autoSave('manual');
+        if(!saved?.ok)throw Error(saved?.hint||saved?.error||'本机备份未完成');
+        const r=await window.picCloud.sync();
+        await applyBundle(r.bundle);
+        localStorage.setItem('home.backupVersions.v2',JSON.stringify(r.backup_versions));
+        cloudMessage('云端同步完成，正在保存本机…');
+        const localSaved=await autoSave('manual',saved.backup_versions);
+        if(!localSaved?.ok)throw Error('云端已同步，但本机备份未更新：'+(localSaved?.hint||localSaved?.error||'写盘失败'));
+        showCloudVersions(localSaved.backup_versions);
+        cloudMessage('云端与本机都已同步。','success');
+      } catch(err) {cloudMessage(err.message+'；本机原资料及同步前副本已保留。','error');}
+      finally {e.target.disabled=false;}
+    };
   </script>
 </body>
 </html>
