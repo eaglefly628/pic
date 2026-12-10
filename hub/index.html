@@ -800,7 +800,7 @@
 
     // 整屋打包（各库数据在浏览器里本就已加密，这里只是把密文原样收进一个对象）
     async function buildBundle() {
-      const ls = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k === 'home.bio' || k === 'home.diskSyncedAt') continue; ls[k] = localStorage.getItem(k); }
+      const ls = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k === 'home.bio' || k === 'home.diskSyncedAt' || k === 'home.backupVersions.v2') continue; ls[k] = localStorage.getItem(k); }
       let dbs = []; try { dbs = (await indexedDB.databases()) || []; } catch (e) { dbs = []; }
       const idb = []; for (const info of dbs) if (info.name) { const db = await dumpDB(info.name); if (db.name === 'healtharchive') db.stores = db.stores.map(s => s.name === 'sources' ? {...s, recs: [], keys: []} : s); idb.push(db); }
       // baseSavedAt = 我上次跟磁盘同步到的时间戳。服务端用它判断有没有别的入口在我之后写过，
@@ -870,7 +870,13 @@
       }
     }
 
-    async function autoSave(reason) {
+    let saveTail = Promise.resolve();
+    function autoSave(reason) {
+      const task = saveTail.then(() => saveOnce(reason));
+      saveTail = task.catch(() => {});
+      return task;
+    }
+    async function saveOnce(reason) {
       if (READ_ONLY_NEWER) return { ok: false, readonly: true };   // 只读态：绝不写盘（免得用旧结构覆盖新数据）
       try {
         const bundle = await buildBundle();
@@ -884,15 +890,17 @@
           BACKEND_OK = true;
           const el = document.getElementById('nobk'); if (el) el.hidden = true;
           if (r.savedAt) localStorage.setItem('home.diskSyncedAt', String(r.savedAt));
-          if (bkstatus) bkstatus.textContent = `已自动存到本机 · ${fmtTime(r.savedAt)}（磁盘保留最近 40 次 + 每天 30 天 + 每周 12 周）`;
+          if (bkstatus) bkstatus.textContent = `已自动存到本机 · ${fmtTime(r.savedAt)}（每类备份保留最近 3 份）`;
           if (bkdir) bkdir.textContent = '目录：' + r.dir;
         }
         else if (r && r.error === 'reject-downgrade') { if (bkstatus) bkstatus.textContent = '⚠️ ' + (r.hint || '本入口版本偏旧，数据未写入（磁盘上是更新版本写的）。请更新本入口。'); }
-        else if (r && (r.error === 'stale' || r.error === 'legacy-client' || r.error === 'missing-base')) {
+        else if (r && (r.error === 'stale' || r.error === 'legacy-client' || r.error === 'missing-base' || r.error === 'version-conflict')) {
           // 另一个入口在我之后写过盘。不覆盖它，也不自动拉（拉会丢我这边没存的改动），让人决定。
           if (bkstatus) bkstatus.innerHTML = '<b style="color:#b23f34">未写盘：磁盘上有更新的数据。</b>'
             + (r.error === 'legacy-client' || r.error === 'missing-base'
               ? '当前页面版本过旧，为了不覆盖新数据，本次没有写入。请关闭旧入口并用最新版打开。'
+              : r.error === 'version-conflict'
+              ? '当前窗口的备份版本落后于磁盘，本窗口这次没有覆盖。'
               : '另一个入口（安装版 / 另一个窗口）在 ' + fmtTime(r.diskSavedAt) + ' 写过，为了不抹掉它的改动，本窗口这次没有覆盖。')
             + (r.conflictCopy ? '<br>这边的内容已保存在冲突副本：' + r.conflictCopy : '')
             + '<br>如果你这边没有要保留的改动，刷新页面会拉取最新；如果有，也可以先用「导出全部」再刷新。';
@@ -1184,7 +1192,7 @@
       let panel=document.getElementById('mac-cloud-panel');if(!panel){panel=document.createElement('dialog');panel.id='mac-cloud-panel';panel.style.cssText='max-width:560px;width:90%;padding:24px;border-radius:14px;border:1px solid #ccc';panel.innerHTML='<h2>加密云同步</h2><p>金融由 Mac 发布，网页只读。共享资料与健康按分区备份版本同步；同版本分叉不自动覆盖。</p><label>网站根网址<input id="cloud-origin" value="https://folio-personal-garden-1017.tinyrice9.chatgpt.site/" style="display:block;width:100%"></label><label>家庭云主密码<input id="cloud-password" type="password" autocomplete="off" style="display:block;width:100%"></label><button id="cloud-setup">保存到钥匙串</button><button id="cloud-sync-now">立即同步</button><button id="cloud-close">关闭</button><pre id="cloud-result" style="white-space:pre-wrap;word-break:break-all"></pre>';document.body.appendChild(panel);
       const result=panel.querySelector('#cloud-result');panel.querySelector('#cloud-close').onclick=()=>panel.close();
       panel.querySelector('#cloud-setup').onclick=async e=>{e.target.disabled=true;try{const info=await window.picCloud.setup({origin:panel.querySelector('#cloud-origin').value,password:panel.querySelector('#cloud-password').value});panel.querySelector('#cloud-password').value='';result.textContent='首次使用：将下面公钥交给站点所有者登记（不含私钥）。\n'+JSON.stringify(info,null,2);}catch(err){result.textContent=err.message;}finally{e.target.disabled=false;}};
-      panel.querySelector('#cloud-sync-now').onclick=async e=>{e.target.disabled=true;result.textContent='正在保存本机并检查备份版本…';try{const saved=await autoSave('manual');if(!saved?.ok)throw Error('请先解决本机备份版本冲突');const r=await window.picCloud.sync();await applyBundle(r.bundle);localStorage.setItem('home.backupVersions.v2',JSON.stringify(r.backup_versions));result.textContent='同步完成：'+JSON.stringify(r.backup_versions);await autoSave('manual');}catch(err){result.textContent=err.message+'；本机原资料及同步前副本已保留。';}finally{e.target.disabled=false;}};
+      panel.querySelector('#cloud-sync-now').onclick=async e=>{e.target.disabled=true;result.textContent='正在保存本机并检查备份版本…';try{const saved=await autoSave('manual');if(!saved?.ok)throw Error(saved?.hint||saved?.error||'本机备份未完成');const r=await window.picCloud.sync();await applyBundle(r.bundle);localStorage.setItem('home.backupVersions.v2',JSON.stringify(r.backup_versions));result.textContent='同步完成：'+JSON.stringify(r.backup_versions);await autoSave('manual');}catch(err){result.textContent=err.message+'；本机原资料及同步前副本已保留。';}finally{e.target.disabled=false;}};
       }panel.showModal();
     });
   </script>

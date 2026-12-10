@@ -1,9 +1,11 @@
 """Data backup counters. App releases and modification times are never ordering keys."""
 import json
 FINANCE_KEYS={'familyvault.vault.v1','familyvault.backups.v1'}
+META_KEYS={'home.backupVersions.v2'}
 def valid(v): return isinstance(v,dict) and all(type(v.get(k)) is int and v[k]>=0 for k in ('finance','shared','health'))
 def content(b,domain):
-    ls={k:v for k,v in (b.get('localStorage') or {}).items() if (k in FINANCE_KEYS)==(domain=='finance')}
+    ls={k:v for k,v in (b.get('localStorage') or {}).items()
+        if k not in META_KEYS and (k in FINANCE_KEYS)==(domain=='finance')}
     db=[] if domain=='finance' else [d for d in b.get('indexedDB',[]) if d.get('name')!='healtharchive']
     return json.dumps({'ls':ls,'db':db},sort_keys=True,ensure_ascii=False)
 def next_versions(old,new):

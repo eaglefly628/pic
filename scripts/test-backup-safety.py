@@ -24,6 +24,8 @@ from pathlib import Path
 TMP = Path(tempfile.mkdtemp(prefix="home-backup-test-"))
 os.environ["HOME_DATA_DIR"] = str(TMP)
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from backup_versions import next_versions
 spec = importlib.util.spec_from_file_location("home_run", ROOT / "run.py")
 run = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(run)
@@ -78,6 +80,12 @@ kept_keep = sorted(n for n in remaining if n.startswith("keep-"))
 expect_keep = sorted(n for _, n in sorted(keep_files)[-run.BACKUP_KEEP:])
 check(kept_keep == expect_keep, "安全副本只留最新三份")
 print(f"  （{total_before} 份 → {len(remaining)} 份）")
+
+base = {'backup_versions': {'finance': 36, 'shared': 119, 'health': 0},
+        'localStorage': {'home.backupVersions.v2': '{"shared":119}', 'k': 'same'}, 'indexedDB': []}
+updated = {'backup_versions': base['backup_versions'],
+           'localStorage': {'home.backupVersions.v2': '{"shared":120}', 'k': 'same'}, 'indexedDB': []}
+check(next_versions(base, updated) == base['backup_versions'], "备份号自身变化不会再制造新版本")
 
 # ───────── ② ③ 乐观并发 / 备份版本基线 不落盘 ─────────
 print("② 乐观并发")
