@@ -176,7 +176,12 @@ class HealthArchive:
                 else:
                     rows[row["id"]] = row
                     added += 1
-            merged = {"backup_version": max(int(current.get("backup_version",0))+int(added>0 or len(reports)!=len(current["reports"])),int(data.get("backup_version",0))), "schema_version": "draft-0.2", "reports": list(reports.values()), "observations": list(rows.values())}
+            changed = bool(added or len(reports) != len(current["reports"]) or ("clinical_summary" in data and data["clinical_summary"] != current.get("clinical_summary")))
+            updated_at = ((data.get("updated_at") if not current["reports"] else None)
+                          or (dt.datetime.now(dt.timezone.utc).isoformat() if changed else current.get("updated_at")))
+            merged = {**current, "backup_version": max(int(current.get("backup_version",0))+int(changed),int(data.get("backup_version",0))), "schema_version": "draft-0.2", "reports": list(reports.values()), "observations": list(rows.values()), "updated_at": updated_at}
+            if "clinical_summary" in data:
+                merged["clinical_summary"] = data["clinical_summary"]
             validate(merged)
             self.root.mkdir(parents=True, exist_ok=True)
             # Preflight every target before writing any attachment.

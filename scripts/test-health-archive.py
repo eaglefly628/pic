@@ -64,6 +64,14 @@ class ArchiveTest(unittest.TestCase):
         bad = fixture(); bad["observations"][0]["normalized_value"] = 9
         with self.assertRaises(ValueError): self.store.import_data(pack(bad))
         self.assertEqual(self.store.index.read_bytes(), before)
+    def test_updated_clinical_summary_survives_additive_import(self):
+        initial = fixture()
+        initial["clinical_summary"] = {"by_exam": [{"date": "2020-11-18", "summary": "first"}]}
+        self.store.import_data(pack(initial))
+        newer = fixture()
+        newer["clinical_summary"] = {"by_exam": [{"date": "2020-11-18", "summary": "updated"}]}
+        self.store.import_data(pack(newer))
+        self.assertEqual(self.store.read()["clinical_summary"], newer["clinical_summary"])
     def test_reject_traversal_and_changed_hash(self):
         bad = fixture(); bad["reports"][0]["pdf"] = "../outside.pdf"
         with self.assertRaises(ValueError): self.store.import_data(pack(bad))
