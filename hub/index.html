@@ -1239,7 +1239,9 @@
       try {
         const info=await window.picCloud.setup({origin:document.getElementById('cloud-origin').value,password:document.getElementById('cloud-password').value});
         document.getElementById('cloud-password').value='';
-        cloudMessage('连接设置已保存到 Mac 钥匙串。首次配对请登记此公钥：\n'+info.public_key,'success');
+        cloudMessage(info.needsOwnerRegistration
+          ? '连接设置已保存。首次配对请登记此公钥：\n'+info.public_key
+          : '连接设置已更新到 Mac 钥匙串，沿用原设备密钥，无需重新配对。','success');
       } catch(err) {cloudMessage(err.message,'error');}
       finally {e.target.disabled=false;}
     };
