@@ -350,6 +350,15 @@ export function buildView(ds: Dataset, ui: UIState) {
     return seg;
   });
 
+  // 同一批资产账户同时用于柱状图和饼状图，跟随仪表板统计范围。
+  // 负债不能作为饼图切片，继续在总负债卡与账户列表中展示。
+  const accountBars = inTotal.filter((a) => latest[a.id] > 0)
+    .sort((a, b) => latest[b.id] - latest[a.id] || a.name.localeCompare(b.name, "zh"))
+    .map((a) => ({
+      id: a.id, name: a.name, color: a.color, value: latest[a.id],
+      amount: fmt(latest[a.id]), pct: totalAssets ? latest[a.id] / totalAssets : 0,
+    }));
+
   // ---- 最近更新（按上一期->最新期变化幅度取前 4）----
   const changed = accs
     .map((a) => {
@@ -528,6 +537,7 @@ export function buildView(ds: Dataset, ui: UIState) {
       points: trendPoints,
     },
     donut,
+    accountBars,
     recent,
     offBalance,
     groups,

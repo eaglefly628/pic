@@ -114,7 +114,7 @@ export default function Dashboard({ view, onOpen, range, setRange, includeEstate
           <TrendChart view={view} />
         </div>
 
-        <DonutCard donut={view.donut} />
+        <AccountChartCard accounts={view.accountBars} onOpen={onOpen} includeEstate={includeEstate} setIncludeEstate={setIncludeEstate} includeOther={includeOther} setIncludeOther={setIncludeOther} />
       </div>
 
       {view.offBalance.on && view.offBalance.count > 0 && <OffBalanceCard ob={view.offBalance} onOpen={onOpen} phone={phone} />}
@@ -282,61 +282,54 @@ function OffBalanceCard({ ob, onOpen, phone }: { ob: View["offBalance"]; onOpen:
   );
 }
 
-function DonutCard({ donut }: { donut: View["donut"] }) {  const [hi, setHi] = useState<number | null>(null);
-  if (donut.length === 0) {
-    return (
-      <div style={{ ...card, padding: "20px 22px" }}>
-        <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)", marginBottom: 14 }}>资产构成</div>
-        <div style={{ minHeight: 88, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 6, color: "var(--text-tertiary)" }}>
-          <div style={{ fontSize: 13 }}>还没有账户</div>
-          <div style={{ fontSize: 11.5 }}>添加账户后这里会按资产类型分色</div>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div style={{ ...card, padding: "20px 22px" }}>
-      <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)", marginBottom: 14 }}>资产构成</div>
-      <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
-        <div style={{ position: "relative", width: 118, height: 118, flex: "none" }}>
-          <svg viewBox="0 0 120 120" className="fv-donut-in" style={{ width: 118, height: 118, transform: "rotate(-90deg)" }}>
-            <circle cx="60" cy="60" r="46" fill="none" stroke="var(--track)" strokeWidth="15" />
-            {donut.map((seg, i) => (
-              <circle
-                key={i} cx="60" cy="60" r="46" fill="none" stroke={seg.color}
-                strokeWidth={hi === i ? 21 : hi == null ? 15 : 13}
-                strokeDasharray={seg.dash} strokeDashoffset={seg.offset} strokeLinecap="butt"
-                onMouseEnter={() => setHi(i)} onMouseLeave={() => setHi(null)}
-                style={{ transition: "stroke-width .2s cubic-bezier(.2,.7,.3,1), opacity .2s ease", opacity: hi == null || hi === i ? 1 : 0.4, cursor: "pointer" }}
-              />
-            ))}
-          </svg>
-          <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
-            {hi != null ? (
-              <div key={hi} style={{ textAlign: "center", animation: reduceMotion ? undefined : "fvRise .2s ease" }}>
-                <div style={{ fontSize: 18, fontWeight: 700, color: "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>{donut[hi].pct}</div>
-                <div style={{ fontSize: 10.5, color: "var(--text-tertiary)", maxWidth: 84, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{donut[hi].name}</div>
-              </div>
-            ) : (
-              <div style={{ fontSize: 11, color: "var(--text-tertiary)" }}>占比</div>
-            )}
-          </div>
-        </div>
-        <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}>
-          {donut.map((seg, i) => (
-            <div
-              key={i} onMouseEnter={() => setHi(i)} onMouseLeave={() => setHi(null)}
-              style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, padding: "5px 7px", borderRadius: 7, cursor: "pointer", transition: "background-color .15s ease, opacity .15s ease", background: hi === i ? "var(--hover)" : "transparent", opacity: hi == null || hi === i ? 1 : 0.5 }}
-            >
-              <span style={{ width: 9, height: 9, borderRadius: 3, background: seg.color, flex: "none", transform: hi === i ? "scale(1.35)" : "scale(1)", transition: "transform .15s ease" }} />
-              <span style={{ color: "var(--text-secondary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{seg.name}</span>
-              <span style={{ marginLeft: "auto", color: "var(--text-primary)", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{seg.pct}</span>
-            </div>
-          ))}
-        </div>
-      </div>
+function AccountChartCard({ accounts, onOpen, includeEstate, setIncludeEstate, includeOther, setIncludeOther }: {
+  accounts: View["accountBars"]; onOpen: (id: string) => void;
+  includeEstate: boolean; setIncludeEstate: (value: boolean) => void;
+  includeOther: boolean; setIncludeOther: (value: boolean) => void;
+}) {
+  const [mode, setMode] = useState<"bar" | "pie">("bar");
+  const [highlighted, setHighlighted] = useState<string | null>(null);
+  const max = accounts[0]?.value || 1;
+  const circumference = 2 * Math.PI * 46;
+  let occupied = 0;
+  const slices = accounts.map((account) => {
+    const length = account.pct * circumference;
+    const offset = -occupied;
+    occupied += length;
+    return { ...account, dash: `${length} ${circumference - length}`, offset };
+  });
+  const active = accounts.find((account) => account.id === highlighted);
+  return <div style={{ ...card, padding: "20px 22px", minWidth: 0 }}>
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+      <div><div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)" }}>账户资产排序</div><div style={{ fontSize: 11, color: "var(--text-tertiary)", marginTop: 3 }}>按当前正余额从高到低</div></div>
+      <Segmented value={mode} onChange={setMode} options={[{ value: "bar", label: "柱状图" }, { value: "pie", label: "饼状图" }]} style={{ width: 156 }} />
     </div>
-  );
+    <div style={{ display: "flex", gap: 14, flexWrap: "wrap", margin: "14px 0 12px", fontSize: 11.5, color: "var(--text-secondary)" }}>
+      <label style={{ display: "inline-flex", alignItems: "center", gap: 5, cursor: "pointer" }}><input type="checkbox" checked={includeEstate} onChange={(e) => setIncludeEstate(e.target.checked)} />房产</label>
+      <label style={{ display: "inline-flex", alignItems: "center", gap: 5, cursor: "pointer" }}><input type="checkbox" checked={includeOther} onChange={(e) => setIncludeOther(e.target.checked)} />其他资产</label>
+      <span style={{ color: "var(--text-tertiary)" }}>默认不含 · 与总资产统计范围同步</span>
+    </div>
+    {accounts.length === 0 ? <div style={{ minHeight: 88, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-tertiary)", fontSize: 12.5 }}>当前范围暂无正余额账户</div> : mode === "bar" ?
+      <div role="list" aria-label="按余额从高到低排列的账户资产" style={{ maxHeight: 250, overflowY: "auto", display: "grid", gap: 9 }}>
+        {accounts.map((account, index) => <button key={account.id} role="listitem" onClick={() => onOpen(account.id)} title={`查看${account.name}`} style={{ display: "block", width: "100%", padding: "3px 0", border: 0, background: "transparent", textAlign: "left", cursor: "pointer" }}>
+          <span style={{ display: "flex", gap: 8, justifyContent: "space-between", alignItems: "baseline", fontSize: 11.5 }}><span style={{ color: "var(--text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{index + 1}. {account.name}</span><strong style={{ flex: "none", color: "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>{account.amount}</strong></span>
+          <span style={{ display: "block", height: 7, marginTop: 5, borderRadius: 5, background: "var(--track)", overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: `${Math.max(1, account.value / max * 100)}%`, borderRadius: 5, background: account.color }} /></span>
+        </button>)}
+      </div> :
+      <div style={{ display: "flex", alignItems: "center", gap: 18, minWidth: 0 }}>
+        <div style={{ position: "relative", width: 118, height: 118, flex: "none" }}>
+          <svg viewBox="0 0 120 120" role="img" aria-label="账户资产占比饼状图" className="fv-donut-in" style={{ width: 118, height: 118, transform: "rotate(-90deg)" }}>
+            <circle cx="60" cy="60" r="46" fill="none" stroke="var(--track)" strokeWidth="15" />
+            {slices.map((slice) => <circle key={slice.id} cx="60" cy="60" r="46" fill="none" stroke={slice.color} strokeWidth={highlighted === slice.id ? 21 : highlighted ? 13 : 15} strokeDasharray={slice.dash} strokeDashoffset={slice.offset} onMouseEnter={() => setHighlighted(slice.id)} onMouseLeave={() => setHighlighted(null)} onClick={() => onOpen(slice.id)} style={{ cursor: "pointer", opacity: !highlighted || highlighted === slice.id ? 1 : .4, transition: "stroke-width .2s ease, opacity .2s ease" }}><title>{slice.name} · {slice.amount}</title></circle>)}
+          </svg>
+          <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", pointerEvents: "none", textAlign: "center", animation: reduceMotion ? undefined : "fvRise .2s ease" }}><strong style={{ fontSize: active ? 17 : 12, color: "var(--text-primary)" }}>{active ? `${(active.pct * 100).toFixed(1)}%` : "占比"}</strong>{active && <span style={{ fontSize: 10, color: "var(--text-tertiary)", maxWidth: 80, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{active.name}</span>}</div>
+        </div>
+        <div style={{ flex: 1, minWidth: 0, maxHeight: 180, overflowY: "auto", display: "grid", gap: 3 }}>
+          {accounts.map((account) => <button key={account.id} onClick={() => onOpen(account.id)} onMouseEnter={() => setHighlighted(account.id)} onMouseLeave={() => setHighlighted(null)} style={{ border: 0, background: highlighted === account.id ? "var(--hover)" : "transparent", borderRadius: 6, padding: "5px 4px", display: "flex", gap: 6, alignItems: "center", color: "var(--text-secondary)", cursor: "pointer", textAlign: "left", fontSize: 11 }}><span style={{ width: 8, height: 8, borderRadius: 3, flex: "none", background: account.color }} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{account.name}</span><strong style={{ marginLeft: "auto", color: "var(--text-primary)", flex: "none" }}>{(account.pct * 100).toFixed(1)}%</strong></button>)}
+        </div>
+      </div>}
+    <div style={{ marginTop: 13, fontSize: 10.5, color: "var(--text-tertiary)" }}>只比较正余额资产账户；负债在上方总负债和账户列表中查看。</div>
+  </div>;
 }
 
 function MetricCard({ label, value, chip, chipNote, chipColor, compact }: { label: string; value: number; chip: string; chipNote: string; chipColor: string; compact?: boolean }) {

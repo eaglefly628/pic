@@ -46,6 +46,11 @@ assert.equal(dashboard({ includeEstate: true }).totals.assetsRaw, 3400000, "房�
 assert.equal(dashboard({ includeOther: true }).totals.assetsRaw, 350000, "其他资产开关只加其他资产");
 assert.equal(dashboard({ includeEstate: true, includeOther: true }).totals.assetsRaw, 3550000, "两个开关同开不重复计数");
 assert.deepEqual(dashboard().assetOptions, { estate: 3200000, other: 150000 }, "开关显示各资产包金额");
+assert.deepEqual(dashboard().accountBars.map((item) => item.id), ["cash"], "账户图表默认只显示普通正余额账户");
+assert.deepEqual(dashboard({ includeEstate: true }).accountBars.map((item) => item.id), ["house", "cash"], "房产开关加入房产并按余额降序排列");
+assert.deepEqual(dashboard({ includeOther: true }).accountBars.map((item) => item.id), ["cash", "pension", "jewelry"], "其他资产开关加入两笔资产并保持金额排序");
+assert.deepEqual(dashboard({ includeEstate: true, includeOther: true }).accountBars.map((item) => item.id), ["house", "cash", "pension", "jewelry"], "两开关同开时柱状图与饼状图共用同一批账户");
+assert.equal(Math.round(dashboard({ includeEstate: true, includeOther: true }).accountBars.reduce((sum, item) => sum + item.pct, 0) * 100), 100, "账户饼图比例合计为百分之百");
 assert.equal(balanceAt(ds, "jewelry", "2026-10-31"), undefined, "新资产不倒填旧月份");
 assert.equal(inAssetPackage(pension, "fixed"), true, "已有养老金账户在资产包里出现");
 assert.deepEqual(packageTrend(ds, "estate"), [
