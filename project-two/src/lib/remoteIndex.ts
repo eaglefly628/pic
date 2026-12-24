@@ -121,6 +121,7 @@ export type BrowseItem = {
   needsReview: number;
   latitude: number | null;
   longitude: number | null;
+  faceCount?: number | null;
 };
 export type BrowseItems = { ok: boolean; error?: string; total: number; items: BrowseItem[]; offset: number; limit: number };
 export type BrowseSort = "newest" | "oldest" | "name_asc" | "name_desc" | "size_desc" | "size_asc";
@@ -139,7 +140,7 @@ export async function getPhotoStorageStatus(refresh = false): Promise<PhotoStora
 
 export async function getBrowseItems(options: {
   scope: BrowseScope; key?: string; kind?: "all" | "image" | "video";
-  q?: string; sort?: BrowseSort; hint?: BrowseHint; offset?: number; limit?: number;
+  q?: string; sort?: BrowseSort; hint?: BrowseHint; faces?: "all" | "face" | "portrait"; offset?: number; limit?: number;
 }): Promise<BrowseItems> {
   const params = new URLSearchParams({ scope: options.scope });
   if (options.key) params.set("key", options.key);
@@ -147,11 +148,25 @@ export async function getBrowseItems(options: {
   if (options.q) params.set("q", options.q);
   if (options.sort) params.set("sort", options.sort);
   if (options.hint && options.hint !== "all") params.set("hint", options.hint);
+  if (options.faces && options.faces !== "all") params.set("faces", options.faces);
   params.set("offset", String(options.offset || 0));
   params.set("limit", String(options.limit || 48));
   const response = await fetch(`/api/photos/browse/items?${params}`, { cache: "no-store" });
   if (!response.ok) throw new Error(`影像列表不可用（HTTP ${response.status}）`);
   return response.json() as Promise<BrowseItems>;
+}
+
+export type FaceScanStatus = { ok: boolean; error?: string; status: string; processAlive: boolean;
+  total: number; processed: number; withFaces: number; portraits: number; errors: number };
+export async function getFaceScanStatus(): Promise<FaceScanStatus> {
+  const response = await fetch("/api/photos/faces/status", { cache: "no-store" });
+  if (!response.ok) throw new Error(`无法读取人脸扫描进度（HTTP ${response.status}）`);
+  return response.json() as Promise<FaceScanStatus>;
+}
+export async function changeFaceScan(action: "start" | "pause"): Promise<FaceScanStatus> {
+  const response = await fetch(`/api/photos/faces/${action}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  if (!response.ok) throw new Error(`无法${action === "start" ? "启动" : "暂停"}人脸扫描`);
+  return response.json() as Promise<FaceScanStatus>;
 }
 
 export type TrashBatch = { batchId: string; deletedAt: string; count: number; bytes: number; paths: string[] };

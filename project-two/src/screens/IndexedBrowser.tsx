@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fmtSize } from "../lib/format";
 import { getBrowseItems, getPhotoStorageStatus, getTrashPreview, getTrashPreviewMany, getTrashStatus, moveToTrash, moveManyToTrash, restoreFromTrash,
-  previewManualArchive, moveManualArchive,
+  previewManualArchive, moveManualArchive, getFaceScanStatus, changeFaceScan,
   type ArchivePrecision, type ArchivePreview, type BrowseHint, type BrowseItem, type BrowseScope,
-  type BrowseSort, type BrowseSummary, type PhotoStorageStatus, type TrashBatch } from "../lib/remoteIndex";
+  type BrowseSort, type BrowseSummary, type PhotoStorageStatus, type TrashBatch, type FaceScanStatus } from "../lib/remoteIndex";
 import { loadCss, loadScript } from "../lib/cdn";
 import AddressLookup from "../components/AddressLookup";
 import PeopleReferenceLibrary from "../components/PeopleReferenceLibrary";
@@ -60,6 +60,10 @@ export function MediaList({ scope, scopeKey, title, initialKind = "all", initial
   const [kind, setKind] = useState<"all" | "image" | "video">(initialKind);
   const [sort, setSort] = useState<BrowseSort>("newest");
   const [hint, setHint] = useState<BrowseHint>(initialHint);
+  const [faces, setFaces] = useState<"all" | "face" | "portrait">("all");
+  const [faceStatus, setFaceStatus] = useState<FaceScanStatus | null>(null);
+  const [faceError, setFaceError] = useState("");
+  const lastFaceProcessed = useRef<number | null>(null);
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
@@ -98,6 +102,29 @@ export function MediaList({ scope, scopeKey, title, initialKind = "all", initial
   const [storageAvailable, setStorageAvailable] = useState<boolean | null>(null);
   const [thumbRetry, setThumbRetry] = useState(0);
   const previousStorageAvailable = useRef<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    const refresh = async () => {
+      try {
+        const status = await getFaceScanStatus();
+        if (!live) return;
+        setFaceStatus(status);
+        if (faces !== "all" && lastFaceProcessed.current !== null && lastFaceProcessed.current !== status.processed) setRevision((value) => value + 1);
+        lastFaceProcessed.current = status.processed;
+      } catch { if (live) setFaceError("无法读取人脸扫描进度"); }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 10000);
+    return () => { live = false; window.clearInterval(timer); };
+  }, [faces]);
+  const controlFaceScan = async (action: "start" | "pause") => {
+    setFaceError("");
+    try {
+      const next = await changeFaceScan(action);
+      if (!next.ok) throw new Error(next.error || "人脸扫描操作失败");
+      setFaceStatus(next);
+    } catch (err) { setFaceError(err instanceof Error ? err.message : "人脸扫描操作失败"); }
+  };
   useEffect(() => { try { window.localStorage.setItem(thumbnailZoomKey, String(thumbnailZoom)); } catch { /* Storage can be unavailable. */ } }, [thumbnailZoom]);
   const chosenIndex = chosen && data ? data.items.findIndex((item) => item.relPath === chosen.relPath) : -1;
   const move = (step: number) => {
@@ -218,7 +245,7 @@ export function MediaList({ scope, scopeKey, title, initialKind = "all", initial
   useEffect(() => {
     let live = true;
     setData(null);
-    getBrowseItems({ scope, key: scopeKey, kind, sort, hint, q: query, offset: page * pageSize, limit: pageSize })
+    getBrowseItems({ scope, key: scopeKey, kind, sort, hint, faces, q: query, offset: page * pageSize, limit: pageSize })
       .then((next) => {
         if (!live) return;
         if (!next.ok) throw new Error(next.error || "读取影像列表失败");
@@ -227,7 +254,7 @@ export function MediaList({ scope, scopeKey, title, initialKind = "all", initial
       })
       .catch((err) => { if (live) setError(err instanceof Error ? err.message : "读取影像列表失败"); });
     return () => { live = false; };
-  }, [scope, scopeKey, kind, sort, hint, query, page, pageSize, revision]);
+  }, [scope, scopeKey, kind, sort, hint, faces, query, page, pageSize, revision]);
   useEffect(() => {
     const items = data?.items || [];
     const controller = new AbortController();
@@ -289,6 +316,9 @@ export function MediaList({ scope, scopeKey, title, initialKind = "all", initial
         <select value={hint} onChange={(e) => setHint(e.target.value as BrowseHint)} aria-label="文件名线索" style={button}>
           <option value="all">全部线索</option><option value="screenshot">截图文件名</option><option value="screen_recording">录屏文件名</option>
         </select>
+        <select value={faces} onChange={(e) => { const value = e.target.value as typeof faces; setFaces(value); if (value !== "all") setKind("image"); setPage(0); }} aria-label="人脸筛选" style={button}>
+          <option value="all">全部照片</option><option value="face">仅看有人脸</option><option value="portrait">人像优先</option>
+        </select>
         <form onSubmit={(e) => { e.preventDefault(); setQuery(draft.trim()); }} style={{ display: "flex", gap: 5 }}>
           <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="搜索文件名" aria-label="搜索文件名"
             style={{ ...button, cursor: "text", width: 130 }} />
@@ -297,6 +327,14 @@ export function MediaList({ scope, scopeKey, title, initialKind = "all", initial
         <button style={button} onClick={() => { setShowTrash((value) => !value); void reloadTrash(); }}>回收站</button>
         <button style={button} onClick={() => { setSelecting((value) => !value); setSelectedPaths([]); }} aria-pressed={selecting}>{selecting ? "完成选择" : "批量选择"}</button>
       </div>
+      {faceStatus && <div style={{ ...muted, marginBottom: 10 }}>
+        人脸小图分析 {faceStatus.processed.toLocaleString()}/{faceStatus.total.toLocaleString()} 张 · 检出人脸 {faceStatus.withFaces.toLocaleString()} 张 · 人像优先 {faceStatus.portraits.toLocaleString()} 张
+        {faceStatus.errors > 0 && ` · ${faceStatus.errors} 张待复查`}
+        {faceStatus.processAlive
+          ? <button style={{ ...button, marginLeft: 10 }} onClick={() => void controlFaceScan("pause")}>暂停扫描</button>
+          : faceStatus.processed < faceStatus.total && <button style={{ ...button, marginLeft: 10 }} onClick={() => void controlFaceScan("start")}>扫描剩余照片</button>}
+      </div>}
+      {faceError && <div role="alert" style={{ color: "var(--red)", fontSize: 12, marginBottom: 10 }}>{faceError}</div>}
       {selecting && <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
         <span style={muted}>已选 {selectedPaths.length} 项；可翻页继续选择，最多 200 项。</span>
         <button style={button} onClick={() => setSelectedPaths((previous) => [...new Set([...previous, ...(data?.items.map((item) => item.relPath) || [])])].slice(0, 200))}>选择本页</button>
@@ -334,6 +372,7 @@ export function MediaList({ scope, scopeKey, title, initialKind = "all", initial
                   ? <img src={thumbs[item.relPath]} alt="" loading="lazy" style={{ width: "100%", height: "100%", objectFit: "contain", objectPosition: "center" }} />
                   : item.kind === "video" ? "▶" : "▧"}
                 {item.kind === "video" && <span aria-label="视频，点击播放" style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "white", fontSize: 28, textShadow: "0 1px 8px black" }}>▶</span>}
+                {item.faceCount != null && item.faceCount > 0 && <span title={`检测到 ${item.faceCount} 张人脸`} style={{ position: "absolute", right: 6, top: 6, padding: "2px 5px", borderRadius: 5, background: "rgba(0,0,0,.7)", color: "white", fontSize: 11 }}>◉ {item.faceCount}</span>}
                 {selecting && <span style={{ position: "absolute", top: 7, left: 7, padding: "3px 6px", background: "var(--bg-elevated)", borderRadius: 5, fontSize: 14 }}>{selectedPaths.includes(item.relPath) ? "☑" : "☐"}</span>}
               </div>
               {!compactThumbnails && <div style={{ padding: 10 }}>
@@ -361,6 +400,8 @@ export function MediaList({ scope, scopeKey, title, initialKind = "all", initial
               <button style={button} onClick={() => move(1)} disabled={!data || chosenIndex >= data.items.length - 1} aria-label="下一项">→</button>
               <a href={`/api/photos/browse/download?${new URLSearchParams({ path: chosen.relPath })}`}
                 download={chosen.name} style={{ ...button, textDecoration: "none" }}>下载原文件到 Mac</a>
+              {chosen.kind === "image" && <a href={`/api/photos/browse/download-small?${new URLSearchParams({ path: chosen.relPath })}`}
+                download={`${chosen.name.replace(/\.[^.]+$/, "")}-preview.jpg`} style={{ ...button, textDecoration: "none" }}>下载小图（快速预览）</a>}
               <button style={{ ...button, color: "var(--red)" }} onClick={() => void removeChosen()} disabled={trashBusy}>移到回收站</button>
               <button style={button} onClick={() => beginArchive([chosen.relPath])}>选择时间归档…</button>
               {chosen.kind === "image" && <button style={button} onClick={() => setPersonItem(chosen)}>添加人物…</button>}

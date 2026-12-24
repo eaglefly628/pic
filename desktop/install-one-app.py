@@ -35,7 +35,8 @@ def version(app: Path) -> str:
 
 
 def running_installed() -> bool:
-    result = subprocess.run(["ps", "-axo", "command="], capture_output=True, text=True, check=True)
+    result = subprocess.run(["ps", "-axo", "command="], capture_output=True, text=True,
+                            errors="replace", check=True)
     executable = str(INSTALLED / "Contents/MacOS/我家里的一切")
     return any(line.startswith(executable) for line in result.stdout.splitlines())
 

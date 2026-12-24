@@ -130,6 +130,10 @@ PHOTO_INDEX_SCRIPT = ROOT / "project-two" / "scripts" / "photo_index.py"
 PHOTO_SELECTED_INDEX_SCRIPT = ROOT / "project-two" / "scripts" / "scan_selected_backup_dirs.py"
 PHOTO_METADATA_SCRIPT = ROOT / "project-two" / "scripts" / "photo_metadata.py"
 PHOTO_METADATA_LOG = DATA_DIR / "photo-metadata.log"
+PHOTO_FACE_SCRIPT = ROOT / "project-two" / "scripts" / "photo_face_scan.py"
+PHOTO_FACE_LOG = DATA_DIR / "photo-face-scan.log"
+PHOTO_FACE_PID = DATA_DIR / "photo-face-scan.pid"
+PHOTO_FACE_PAUSE = DATA_DIR / "photo-face-scan.pause"
 PHOTO_ORGANIZE_SCRIPT = ROOT / "project-two" / "scripts" / "photo_organize.py"
 PHOTO_REVIEW_ORGANIZE_SCRIPT = ROOT / "project-two" / "scripts" / "photo_review_organize.py"
 PHOTO_ORGANIZE_LOG = DATA_DIR / "photo-organize.log"
@@ -156,6 +160,90 @@ _PHOTO_ORGANIZE_PROC = None
 _PHOTO_ORGANIZE_LOG_HANDLE = None
 _PHOTO_ORGANIZE_PROFILE_LOCK = threading.Lock()
 _PHOTO_ORGANIZE_PROFILE_CACHE = {"identity": None, "offset": 0, "runs": {}}
+_PHOTO_FACE_LOCK = threading.Lock()
+_PHOTO_FACE_PROC = None
+
+
+def _photo_face_alive():
+    if _PHOTO_FACE_PROC is not None and _PHOTO_FACE_PROC.poll() is None:
+        return True
+    try:
+        pid = int(PHOTO_FACE_PID.read_text().strip())
+        result = subprocess.run(["ps", "-p", str(pid), "-o", "command="],
+                                capture_output=True, text=True, timeout=2)
+        return result.returncode == 0 and "photo_face_scan.py" in result.stdout
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return False
+
+
+def photo_face_status():
+    result = {"ok": True, "status": "not_started", "processAlive": _photo_face_alive(),
+              "total": 0, "processed": 0, "withFaces": 0, "portraits": 0, "errors": 0}
+    if not PHOTO_INDEX_DB.is_file():
+        return result
+    uri = PHOTO_INDEX_DB.resolve().as_uri() + "?mode=ro"
+    with sqlite3.connect(uri, uri=True, timeout=5) as conn:
+        sid = _photo_browse_source(conn)
+        if sid is None:
+            return result
+        result["total"] = conn.execute("""SELECT count(*) FROM media_files WHERE source_id=?
+            AND status='active' AND kind='image' AND rel_path GLOB '家庭影像库/*'""", (sid,)).fetchone()[0]
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='photo_face_scan'").fetchone():
+            return result
+        counts = conn.execute("""SELECT count(f.rel_path),
+            coalesce(sum(CASE WHEN f.status='done' AND f.face_count>0 THEN 1 ELSE 0 END),0),
+            coalesce(sum(CASE WHEN f.status='done' AND f.max_face_area>=0.01 THEN 1 ELSE 0 END),0)
+            FROM media_files m JOIN photo_face_scan f
+              ON f.source_id=m.source_id AND f.rel_path=m.rel_path
+              AND f.size=m.size AND f.mtime_ns=m.mtime_ns AND f.status IN ('done','error')
+            WHERE m.source_id=? AND m.status='active' AND m.kind='image'
+              AND m.rel_path GLOB '家庭影像库/*'""", (sid,)).fetchone()
+        result.update({"processed": counts[0], "withFaces": counts[1], "portraits": counts[2]})
+        result["errors"] = conn.execute("""SELECT count(*) FROM media_files m JOIN photo_face_scan f
+            ON f.source_id=m.source_id AND f.rel_path=m.rel_path AND f.size=m.size
+              AND f.mtime_ns=m.mtime_ns AND f.status='error'
+            WHERE m.source_id=? AND m.status='active' AND m.kind='image'
+              AND m.rel_path GLOB '家庭影像库/*'""", (sid,)).fetchone()[0]
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='photo_face_scan_runs'").fetchone():
+            row = conn.execute("SELECT status FROM photo_face_scan_runs ORDER BY id DESC LIMIT 1").fetchone()
+            if row:
+                result["status"] = row[0] if result["processAlive"] or row[0] != "running" else "interrupted"
+    if result["processAlive"]:
+        result["status"] = "pausing" if PHOTO_FACE_PAUSE.exists() else "running"
+    return result
+
+
+def photo_face_start():
+    global _PHOTO_FACE_PROC
+    if sys.platform != "darwin":
+        return {"ok": False, "error": "当前版本仅支持在 Mac 上扫描人脸"}
+    if not PHOTO_FACE_SCRIPT.is_file() or not PHOTO_FACE_SCRIPT.with_name("photo_face_detect.swift").is_file():
+        return {"ok": False, "error": "人脸扫描程序缺失，请更新 App"}
+    if _photo_process_alive() or _photo_metadata_process_alive() or _photo_organize_process_alive():
+        return {"ok": False, "error": "另一个照片扫描或整理任务正在运行"}
+    with _PHOTO_FACE_LOCK:
+        if _photo_face_alive():
+            return photo_face_status()
+        status = photo_face_status()
+        if not status["total"]:
+            return {"ok": False, "error": "照片索引中没有待扫描的照片"}
+        PHOTO_FACE_PAUSE.unlink(missing_ok=True)
+        with PHOTO_FACE_LOG.open("a", encoding="utf-8") as log:
+            with contextlib.suppress(OSError):
+                os.chmod(PHOTO_FACE_LOG, 0o600)
+            _PHOTO_FACE_PROC = subprocess.Popen([sys.executable, str(PHOTO_FACE_SCRIPT)],
+                cwd=str(ROOT), stdout=log, stderr=subprocess.STDOUT,
+                env={**os.environ, "PYTHONUNBUFFERED": "1"}, start_new_session=True)
+        PHOTO_FACE_PID.write_text(str(_PHOTO_FACE_PROC.pid))
+        with contextlib.suppress(OSError):
+            os.chmod(PHOTO_FACE_PID, 0o600)
+    return photo_face_status()
+
+
+def photo_face_pause():
+    if _photo_face_alive():
+        PHOTO_FACE_PAUSE.touch()
+    return photo_face_status()
 
 
 def _photo_source_path(value=None):
@@ -876,6 +964,7 @@ def photo_browse_items(params):
     key = str((params.get("key") or [""])[0])
     kind = str((params.get("kind") or ["all"])[0])
     hint = str((params.get("hint") or ["all"])[0])
+    faces = str((params.get("faces") or ["all"])[0])
     sort = str((params.get("sort") or ["newest"])[0])
     query = str((params.get("q") or [""])[0]).strip()[:80]
     try:
@@ -887,6 +976,8 @@ def photo_browse_items(params):
         return {**empty, "ok": False, "error": "媒体类型无效"}
     if hint not in ("all", "screenshot", "screen_recording"):
         return {**empty, "ok": False, "error": "线索筛选无效"}
+    if faces not in ("all", "face", "portrait"):
+        return {**empty, "ok": False, "error": "人脸筛选无效"}
     trusted_time = ("CASE WHEN capture_time_text IS NOT NULL "
                     "AND coalesce(metadata_review_needed,0)=0 "
                     "AND capture_time_source IN ('embedded_metadata','video_container','filename_or_path','manual_review') "
@@ -937,6 +1028,13 @@ def photo_browse_items(params):
     if hint != "all":
         where.append("classification_hint=?")
         values.append(hint)
+    if faces != "all":
+        where.append("kind='image'")
+        where.append("""EXISTS (SELECT 1 FROM photo_face_scan f
+            WHERE f.source_id=media_files.source_id AND f.rel_path=media_files.rel_path
+              AND f.size=media_files.size AND f.mtime_ns=media_files.mtime_ns
+              AND f.status='done' AND f.face_count>0 AND f.max_face_area>=?)""")
+        values.append(0.01 if faces == "portrait" else 0)
     if query:
         escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         where.append("name LIKE ? ESCAPE '\\'")
@@ -951,12 +1049,19 @@ def photo_browse_items(params):
                 return empty
             if scope == "person" and not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='photo_person_assignments'").fetchone():
                 return empty
+            if faces != "all" and not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='photo_face_scan'").fetchone():
+                return empty
+            has_face_table = bool(conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='photo_face_scan'").fetchone())
+            face_select = ("""(SELECT face_count FROM photo_face_scan f WHERE
+                f.source_id=media_files.source_id AND f.rel_path=media_files.rel_path
+                AND f.size=media_files.size AND f.mtime_ns=media_files.mtime_ns
+                AND f.status='done') AS faceCount""" if has_face_table else "NULL AS faceCount")
             args = [sid, *values]
             total = conn.execute(f"SELECT count(*) FROM media_files WHERE {clause}", args).fetchone()[0]
             rows = conn.execute(
                 f"""SELECT rel_path AS relPath,name,kind,extension,size,
                            capture_time_text AS captureTime,capture_time_source AS timeSource,
-                           metadata_review_needed AS needsReview,latitude,longitude
+                           metadata_review_needed AS needsReview,latitude,longitude,{face_select}
                     FROM media_files WHERE {clause}
                     ORDER BY {order_by} LIMIT ? OFFSET ?""",
                 [*args, limit, offset]
@@ -1989,8 +2094,8 @@ def photo_scan_start(spec):
                      if item["readable"]}
         if len(set(includes)) != len(includes) or any(item not in available for item in includes):
             return {"ok": False, "error": "只能扫描当前 S300 中可读取的备份目录"}
-    if _photo_metadata_process_alive() or _photo_organize_process_alive():
-        return {"ok": False, "error": "时间分析或归档正在运行，请等待完成后再扫描"}
+    if _photo_metadata_process_alive() or _photo_organize_process_alive() or _photo_face_alive():
+        return {"ok": False, "error": "时间分析、归档或人脸扫描正在运行，请等待完成后再扫描"}
     script = PHOTO_SELECTED_INDEX_SCRIPT if includes else PHOTO_INDEX_SCRIPT
     if not script.is_file():
         return {"ok": False, "error": "照片索引程序缺失，请重新构建项目"}
@@ -2041,8 +2146,8 @@ def photo_scan_pause():
 
 def photo_metadata_start(spec):
     global _PHOTO_METADATA_PROC, _PHOTO_METADATA_LOG_HANDLE
-    if _photo_process_alive():
-        return {"ok": False, "error": "文件索引正在运行，请等待完成后再分析时间与地点"}
+    if _photo_process_alive() or _photo_face_alive():
+        return {"ok": False, "error": "文件索引或人脸扫描正在运行，请等待完成后再分析时间与地点"}
     source = _photo_source_path((spec or {}).get("source"))
     if not PHOTO_METADATA_SCRIPT.is_file():
         return {"ok": False, "error": "时间与地点分析程序缺失，请重新构建项目"}
@@ -2128,8 +2233,8 @@ def photo_organize_review_plan():
 
 def photo_organize_start(spec=None):
     global _PHOTO_ORGANIZE_PROC, _PHOTO_ORGANIZE_LOG_HANDLE
-    if _photo_process_alive() or _photo_metadata_process_alive():
-        return {"ok": False, "error": "文件索引或时间分析仍在运行，请等待完成"}
+    if _photo_process_alive() or _photo_metadata_process_alive() or _photo_face_alive():
+        return {"ok": False, "error": "文件索引、时间分析或人脸扫描仍在运行，请等待完成"}
     status = photo_organize_status()
     if status.get("status") == "not_started":
         return {"ok": False, "error": "请先生成并检查整理预演"}
@@ -3319,6 +3424,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send_json(disk_ls((q.get("path") or [""])[0]))
         if bare == "/api/photos/index/status":
             return self._send_json(photo_index_status())
+        if bare == "/api/photos/faces/status":
+            return self._send_json(photo_face_status())
         if bare == "/api/photos/index/backup-directories":
             from urllib.parse import urlparse, parse_qs
             try:
@@ -3417,6 +3524,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         self.wfile.write(block)
                 except (BrokenPipeError, ConnectionResetError):
                     pass
+            return
+        if bare == "/api/photos/browse/download-small":
+            from urllib.parse import urlparse, parse_qs, quote
+            try:
+                params = parse_qs(urlparse(self.path).query)
+                params["size"] = ["384"]
+                data, _ = photo_browse_preview(params)
+                rel = (params.get("path") or [""])[0]
+                name = Path(rel).stem + "-preview.jpg"
+            except FileNotFoundError:
+                self.send_error(404); return
+            except (ValueError, RuntimeError, subprocess.TimeoutExpired, OSError, sqlite3.Error):
+                self.send_error(422); return
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Disposition", f"attachment; filename=\"preview.jpg\"; filename*=UTF-8''{quote(name, safe='')}")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "private, no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(data)
             return
         if bare == "/api/photos/browse/video":
             from urllib.parse import urlparse, parse_qs
@@ -3572,6 +3700,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send_json(res)
         if bare in ("/api/photos/index/start", "/api/photos/index/pause", "/api/photos/index/reveal",
                     "/api/photos/index/backup", "/api/photos/metadata/start", "/api/photos/metadata/pause",
+                    "/api/photos/faces/start", "/api/photos/faces/pause",
                     "/api/photos/organize/plan", "/api/photos/organize/review-plan",
                     "/api/photos/organize/start", "/api/photos/organize/pause",
                     "/api/photos/handoff/export", "/api/photos/handoff/import"):
@@ -3590,6 +3719,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     res = photo_metadata_start(spec)
                 elif bare == "/api/photos/metadata/pause":
                     res = photo_metadata_pause()
+                elif bare == "/api/photos/faces/start":
+                    res = photo_face_start()
+                elif bare == "/api/photos/faces/pause":
+                    res = photo_face_pause()
                 elif bare == "/api/photos/organize/plan":
                     res = photo_organize_plan(spec)
                 elif bare == "/api/photos/organize/review-plan":
