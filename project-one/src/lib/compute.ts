@@ -173,7 +173,9 @@ export function netSeries(ds: Dataset, options: TotalOptions = {}): { date: stri
       if (v != null) carried[a.id] = v;
       sum += carried[a.id] ?? 0;
     }
-    return { date: s.date, period: snapshotMonth(s), v: sum };
+    // 全家净值按日历统计月汇总。快照上的 period 可能来自某个账户的
+    // 25 天录入周期，不能让 1 月 1 日因此变成独立于 12 月末的新统计点。
+    return { date: s.date, period: statisticalMonthKey(s.date), v: sum };
   });
 }
 
@@ -277,7 +279,9 @@ export interface UIState {
 
 export function buildView(ds: Dataset, ui: UIState) {
   const accs = ds.accounts;
-  const monthlySnapshots = collapseMonthly([...ds.snapshots].sort((a, b) => a.date.localeCompare(b.date)));
+  const monthlySnapshots = collapseMonthly(ds.snapshots.map((s) => ({
+    ...s, period: statisticalMonthKey(s.date),
+  })).sort((a, b) => a.date.localeCompare(b.date)));
   const last = monthlySnapshots[monthlySnapshots.length - 1];
   const prev = monthlySnapshots[monthlySnapshots.length - 2];
 

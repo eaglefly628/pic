@@ -64,6 +64,16 @@ assert.deepEqual(packageTrend({ accounts: [house], snapshots: [
 ] }, "estate"), [
   { period: "2026-12", date: "2027-01-01", value: 3100000 },
 ], "资产包中 12 月 31 日与次年 1 月 1 日只显示一个月度趋势点");
+const yearBoundary = { accounts: [cash], snapshots: [
+  { date: "2026-11-30", period: "2026-11", accountPeriods: { cash: "2026-11" }, balances: { cash: 80 }, touched: ["cash"] },
+  { date: "2026-12-31", period: "2026-12", accountPeriods: { cash: "2026-12" }, balances: { cash: 100 }, touched: ["cash"] },
+  { date: "2027-01-01", period: "2027-01", accountPeriods: { cash: "2027-01" }, balances: { cash: 110 }, touched: ["cash"] },
+] };
+const yearView = compute.buildView(yearBoundary, { range: "all", selectedId: "cash" });
+assert.deepEqual(compute.netSeries(yearBoundary).map((p) => p.period), ["2026-11", "2026-12", "2026-12"], "净资产统计不使用账户周期作月份");
+assert.deepEqual(yearView.trend.points.map((p) => [p.date, p.value]), [["2026-11-30", 80], ["2027-01-01", 110]], "总资产趋势跨年边界仅留 12 月最后状态");
+assert.deepEqual(yearView.monthlyChanges.map((p) => p.key), ["2026-12"], "每月变化量不多出 1 月统计点");
+assert.equal(yearView.totals.netDelta, "+¥30", "较上期比较采用 11 月与合并后的 12 月");
 const historical = { accounts: [house], snapshots: [
   { date: "2026-10-31", balances: { house: 3000000 }, touched: ["house"] },
   { date: "2026-11-29", balances: { house: 3000000 }, touched: [] },
