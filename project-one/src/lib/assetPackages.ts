@@ -1,4 +1,5 @@
 import type { AccountMeta, Dataset } from "../data/types";
+import { statisticalMonthKey } from "./statMonth";
 
 export type AssetPackageKind = "estate" | "fixed";
 
@@ -32,8 +33,17 @@ export function balanceAt(ds: Dataset, id: string, date: string): number | undef
 /** 只以确实录入过资产估值的日期作为趋势点；其它账户的结转不冒充新估值。 */
 export function packageTrend(ds: Dataset, kind: AssetPackageKind) {
   const ids = new Set(ds.accounts.filter((a) => inAssetPackage(a, kind)).map((a) => a.id));
-  const dates = [...new Set(ds.snapshots.filter((s) => [...ids].some((id) => s.balances[id] != null && (!s.touched || s.touched.includes(id)))).map((s) => s.date))].sort();
   const monthEnds = new Map<string, string>();
-  for (const date of dates) monthEnds.set(date.slice(0, 7), date);
-  return [...monthEnds.values()].map((date) => ({ date, value: [...ids].reduce((sum, id) => sum + (balanceAt(ds, id, date) ?? 0), 0) }));
+  for (const snap of ds.snapshots) {
+    for (const id of ids) {
+      if (snap.balances[id] == null || (snap.touched && !snap.touched.includes(id))) continue;
+      // 资产包是全家汇总；跨年 1–3 日补录与 12 月末合为同一个月度点。
+      // 各账户自己的 25 天周期仍保存在 accountPeriods，不在此改写。
+      const period = statisticalMonthKey(snap.date);
+      if (!monthEnds.has(period) || snap.date > monthEnds.get(period)!) monthEnds.set(period, snap.date);
+    }
+  }
+  return [...monthEnds.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([period, date]) => ({
+    period, date, value: [...ids].reduce((sum, id) => sum + (balanceAt(ds, id, date) ?? 0), 0),
+  }));
 }

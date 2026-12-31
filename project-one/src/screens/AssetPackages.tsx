@@ -72,7 +72,7 @@ export default function AssetPackages({ dataset, kind, onSave, onOpenAccount }: 
   </div>;
 }
 
-function Trend({ points }: { points: { date: string; value: number }[] }) {
+function Trend({ points }: { points: { period: string; date: string; value: number }[] }) {
   if (!points.length) return <div style={muted}>记录估值后显示趋势。</div>;
   const values = points.map((p) => p.value);
   const lo = Math.min(...values), hi = Math.max(...values), span = Math.max(hi - lo, hi * 0.05, 1);
@@ -81,7 +81,7 @@ function Trend({ points }: { points: { date: string; value: number }[] }) {
     <line x1="0" y1="85" x2="100" y2="85" stroke="var(--separator-strong)" strokeWidth="0.6" />
     {points.length > 1 && <polyline points={coords.map((c) => `${c.x},${c.y}`).join(" ")} fill="none" stroke="var(--accent)" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />}
     {coords.map((c, i) => <circle key={i} cx={c.x} cy={c.y} r="1.3" fill="var(--accent)" />)}
-  </svg><div style={{ ...muted, display: "flex", justifyContent: "space-between" }}><span>{points[0].date}</span><span>{points[points.length - 1]?.date}</span></div></>;
+  </svg><div style={{ ...muted, display: "flex", justifyContent: "space-between" }}><span>{points[0].period} 统计期</span><span>{points.length > 1 ? `${points[points.length - 1].period} 统计期` : ""}</span></div></>;
 }
 
 function PriceEditor({ account, onClose, onSave }: { account: AccountMeta; onClose: () => void; onSave: (unitPrice: number, date: string) => void }) {

@@ -3,12 +3,6 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const ts = require("typescript");
-const file = path.join(__dirname, "../src/lib/assetPackages.ts");
-const source = fs.readFileSync(file, "utf8");
-const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
-const mod = { exports: {} };
-new Function("module", "exports", js)(mod, mod.exports);
-const { balanceAt, inAssetPackage, packageTrend, propertyValuation } = mod.exports;
 function loadTs(relative, resolve) {
   const text = fs.readFileSync(path.join(__dirname, "../src", relative), "utf8");
   const code = ts.transpileModule(text, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
@@ -17,8 +11,10 @@ function loadTs(relative, resolve) {
   return loaded.exports;
 }
 const stat = loadTs("lib/statMonth.ts", require);
+const asset = loadTs("lib/assetPackages.ts", (name) => name === "./statMonth" ? stat : require(name));
+const { balanceAt, inAssetPackage, packageTrend, propertyValuation } = asset;
 const ops = loadTs("vault/ops.ts", (name) => name === "../ui" ? { uid: () => "new-asset" } : stat);
-const compute = loadTs("lib/compute.ts", (name) => name === "./assetPackages" ? mod.exports : name === "./statMonth" ? stat : name === "./format" ? loadTs("lib/format.ts", require) : {});
+const compute = loadTs("lib/compute.ts", (name) => name === "./assetPackages" ? asset : name === "./statMonth" ? stat : name === "./format" ? loadTs("lib/format.ts", require) : {});
 
 const house = { id: "house", name: "自住房", cat: "estate", type: "房产" };
 const jewelry = { id: "jewelry", name: "首饰", cat: "fixed", type: "金银首饰", otherAsset: { kind: "jewelry" } };
@@ -54,14 +50,20 @@ assert.equal(Math.round(dashboard({ includeEstate: true, includeOther: true }).a
 assert.equal(balanceAt(ds, "jewelry", "2026-10-31"), undefined, "新资产不倒填旧月份");
 assert.equal(inAssetPackage(pension, "fixed"), true, "已有养老金账户在资产包里出现");
 assert.deepEqual(packageTrend(ds, "estate"), [
-  { date: "2026-10-31", value: 3000000 }, { date: "2026-11-29", value: 3200000 },
+  { period: "2026-10", date: "2026-10-31", value: 3000000 }, { period: "2026-11", date: "2026-11-29", value: 3200000 },
 ], "房产趋势仅在录入房产估值时产生新点");
 assert.deepEqual(packageTrend({ ...ds, snapshots: [...ds.snapshots, { date: "2026-11-30", balances: { house: 3300000 }, touched: ["house"] }] }, "estate"), [
-  { date: "2026-10-31", value: 3000000 }, { date: "2026-11-30", value: 3300000 },
+  { period: "2026-10", date: "2026-10-31", value: 3000000 }, { period: "2026-11", date: "2026-11-30", value: 3300000 },
 ], "同月多次重估时趋势取当月最后一次");
 assert.deepEqual(packageTrend(ds, "fixed"), [
-  { date: "2026-10-31", value: 100000 }, { date: "2026-11-15", value: 150000 },
+  { period: "2026-10", date: "2026-10-31", value: 100000 }, { period: "2026-11", date: "2026-11-15", value: 150000 },
 ], "原有养老金与新增首饰只各计一次");
+assert.deepEqual(packageTrend({ accounts: [house], snapshots: [
+  { date: "2026-12-31", period: "2026-12", accountPeriods: { house: "2026-12" }, balances: { house: 3000000 }, touched: ["house"] },
+  { date: "2027-01-01", period: "2027-01", accountPeriods: { house: "2027-01" }, balances: { house: 3100000 }, touched: ["house"] },
+] }, "estate"), [
+  { period: "2026-12", date: "2027-01-01", value: 3100000 },
+], "资产包中 12 月 31 日与次年 1 月 1 日只显示一个月度趋势点");
 const historical = { accounts: [house], snapshots: [
   { date: "2026-10-31", balances: { house: 3000000 }, touched: ["house"] },
   { date: "2026-11-29", balances: { house: 3000000 }, touched: [] },
