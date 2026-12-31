@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { AccountMeta, Dataset } from "../data/types";
 import type { AccountInput } from "../vault/ops";
-import { balanceAt, inAssetPackage, packageTrend, type AssetPackageKind } from "../lib/assetPackages";
+import { balanceAt, inAssetPackage, packageTrend, propertyValuation, type AssetPackageKind } from "../lib/assetPackages";
 import { fmt } from "../lib/format";
 import { useBreakpoint } from "../lib/breakpoint";
 import { Btn, Field, Modal, Select, TextField, card } from "../ui";
@@ -32,12 +32,38 @@ export default function AssetPackages({ dataset, kind, onSave, onOpenAccount }: 
   const accounts = dataset.accounts.filter((a) => inAssetPackage(a, kind));
   const [editing, setEditing] = useState<AccountMeta | null | undefined>(undefined);
   const [priceStatus, setPriceStatus] = useState<Record<string, string>>({});
+  const [priceBusy, setPriceBusy] = useState<Record<string, boolean>>({});
   const attempted = useRef(new Set<string>());
+  const refreshing = useRef(new Set<string>());
   const trend = useMemo(() => packageTrend(dataset, kind), [dataset, kind]);
   const latestDate = dataset.snapshots[dataset.snapshots.length - 1]?.date ?? today();
   const valuedCount = accounts.filter((a) => balanceAt(dataset, a.id, latestDate) !== undefined).length;
   const total = accounts.reduce((sum, a) => sum + (balanceAt(dataset, a.id, latestDate) ?? 0), 0);
   const title = kind === "estate" ? "房产资产包" : "其他资产包";
+  const updatePrice = async (a: AccountMeta, automatic = false) => {
+    const p = a.property;
+    if (!p || !(p.areaSqm > 0) || !p.priceSource || !fangLink(p.priceSource)) {
+      setPriceStatus((s) => ({ ...s, [a.id]: "请先在资料中填写建筑面积和房天下价格来源链接" }));
+      return;
+    }
+    if (refreshing.current.has(a.id)) return;
+    refreshing.current.add(a.id);
+    setPriceBusy((s) => ({ ...s, [a.id]: true }));
+    setPriceStatus((s) => ({ ...s, [a.id]: "正在读取小区参考单价…" }));
+    try {
+      const { unitPrice, sourceCommunity } = await readOnlinePrice(p.priceSource, p.community, p.city);
+      const date = today();
+      const valuation = propertyValuation(p, unitPrice, date);
+      const { id, ...meta } = a;
+      onSave(id, { ...meta, property: valuation.property }, date, valuation.value);
+      setPriceStatus((s) => ({ ...s, [a.id]: `已更新：${p.areaSqm}㎡ × ${unitPrice.toLocaleString()} 元/㎡ = ${fmt(valuation.value)} · 来源页面：${sourceCommunity}` }));
+    } catch (error) {
+      setPriceStatus((s) => ({ ...s, [a.id]: `${automatic ? "自动" : "本次"}更新失败：${String(error instanceof Error ? error.message : error)}；原估值已保留` }));
+    } finally {
+      refreshing.current.delete(a.id);
+      setPriceBusy((s) => ({ ...s, [a.id]: false }));
+    }
+  };
   useEffect(() => {
     if (kind !== "estate" || (window as any).__PIC_FINANCE_READONLY__) return;
     for (const a of accounts) {
@@ -47,16 +73,7 @@ export default function AssetPackages({ dataset, kind, onSave, onOpenAccount }: 
       const key = `${a.id}:${p.priceObservedOn}`;
       if (attempted.current.has(key)) continue;
       attempted.current.add(key);
-      setPriceStatus((s) => ({ ...s, [a.id]: "正在查找本月小区参考价…" }));
-      readOnlinePrice(p.priceSource, p.community, p.city).then(({ unitPrice, sourceCommunity }) => {
-        const date = today();
-        const { id, ...meta } = a;
-        const updated = { ...meta, property: { ...p, unitPrice, priceObservedOn: date, priceBasis: "reference" as const,
-          priceHistory: [...(p.priceHistory ?? []).filter((entry) => entry.date !== date),
-            { date, unitPrice, source: p.priceSource, basis: "reference" as const }].sort((x, y) => x.date.localeCompare(y.date)) } };
-        onSave(id, updated, date, unitPrice * p.areaSqm);
-        setPriceStatus((s) => ({ ...s, [a.id]: `已更新：${unitPrice.toLocaleString()} 元/㎡ · 来源页面：${sourceCommunity}` }));
-      }).catch((error) => setPriceStatus((s) => ({ ...s, [a.id]: `自动更新失败：${String(error.message || error)}；原估值已保留` })));
+      void updatePrice(a, true);
     }
   }, [accounts, kind, onSave]);
   return <div style={{ padding: phone ? "18px 14px 34px" : "24px 32px 40px" }}>
@@ -73,7 +90,7 @@ export default function AssetPackages({ dataset, kind, onSave, onOpenAccount }: 
         <Trend points={trend} />
       </div>
     </div>
-    {kind === "estate" && <p style={{ ...muted, margin: "0 0 14px" }}>可先手填小区均价。房天下“小区详情”或“查房价”链接都可读取；保存后超过 30 天会在 Mac 打开本页时尝试更新。查不到就保留旧值。网页显示的不是实际成交价；房产证号不会发给行情网站。</p>}
+    {kind === "estate" && <p style={{ ...muted, margin: "0 0 14px" }}>填写建筑面积和房天下来源链接后，点“联网更新估值”会重新读取单价，以面积 × 单价记录本次房产价值。价格超过 30 天时，Mac 打开本页也会尝试自动更新；查不到就保留旧值。网页价格是小区参考价，不是实际成交价；房产证号不会发给行情网站。</p>}
     <div style={{ ...card, overflow: "hidden" }}>
       {accounts.length ? accounts.map((a) => {
         const value = balanceAt(dataset, a.id, latestDate);
@@ -85,10 +102,11 @@ export default function AssetPackages({ dataset, kind, onSave, onOpenAccount }: 
             {p?.unitPrice && <div style={muted}>参考 {Math.round(p.unitPrice).toLocaleString()} 元/㎡ · {p.priceObservedOn ?? "日期未填"} · {p.priceBasis === "transaction" ? "成交" : p.priceBasis === "listing" ? "挂牌" : p.priceBasis === "reference" ? "小区参考价" : "手工估值"}</div>}
             <div style={muted}>默认仅在{kind === "estate" ? "房产" : "其他"}资产包统计 · 仪表板可选择计入总资产</div>
             {p?.priceObservedOn && Date.parse(today()) - Date.parse(p.priceObservedOn) > 30 * 86400000 && <div style={{ ...muted, color: "var(--orange)" }}>参考价格已超过 30 天，请更新来源与单价</div>}
-            {priceStatus[a.id] && <div style={{ ...muted, color: priceStatus[a.id].startsWith("自动更新失败") ? "var(--orange)" : "var(--accent)" }}>{priceStatus[a.id]}</div>}
+            {priceStatus[a.id] && <div style={{ ...muted, color: priceStatus[a.id].includes("失败") ? "var(--orange)" : "var(--accent)" }}>{priceStatus[a.id]}</div>}
             {p?.priceSource && /^https?:\/\//i.test(p.priceSource) && <a href={p.priceSource} target="_blank" rel="noreferrer" style={{ ...muted, color: "var(--accent)" }}>查看估值来源 ↗</a>}
           </div>
           <div style={{ textAlign: "right", minWidth: 110 }}><strong style={{ color: "var(--text-primary)" }}>{value === undefined ? "待估值" : fmt(value)}</strong></div>
+          {kind === "estate" && <Btn variant="soft" disabled={!!priceBusy[a.id] || !p?.areaSqm || !p.priceSource || !fangLink(p.priceSource)} onClick={() => void updatePrice(a)}>{priceBusy[a.id] ? "正在更新…" : "联网更新估值"}</Btn>}
           <Btn variant="soft" onClick={() => setEditing(a)}>资料 / 估值</Btn>
           <Btn variant="ghost" onClick={() => onOpenAccount(a.id)}>历史</Btn>
         </div>;

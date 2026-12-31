@@ -8,7 +8,7 @@ const source = fs.readFileSync(file, "utf8");
 const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
 const mod = { exports: {} };
 new Function("module", "exports", js)(mod, mod.exports);
-const { balanceAt, inAssetPackage, packageTrend } = mod.exports;
+const { balanceAt, inAssetPackage, packageTrend, propertyValuation } = mod.exports;
 function loadTs(relative, resolve) {
   const text = fs.readFileSync(path.join(__dirname, "../src", relative), "utf8");
   const code = ts.transpileModule(text, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
@@ -71,4 +71,12 @@ assert.equal(historical.snapshots[0].balances.house, 3000000, "补录不改写�
 assert.equal(historical.snapshots[2].balances.house, 3100000, "补录结转到尚无新估值的后续快照");
 ops.deleteAssetValuation(historical, "house", "2026-11-10");
 assert.equal(historical.snapshots[1].balances.house, 3000000, "撤销估值后恢复此前的结转金额");
+const property = { city: "上海", community: "示例小区", areaSqm: 85.5, priceSource: "https://m.fang.com/xiaoqu/sh/123.html",
+  priceHistory: [{ date: "2026-11-30", unitPrice: 50000, basis: "reference" }] };
+const refreshed = propertyValuation(property, 52000, "2026-12-26");
+assert.equal(refreshed.value, 4446000, "每次更新按已登记面积和最新单价计算价值");
+assert.equal(refreshed.property.areaSqm, 85.5, "更新价格不丢失房屋面积");
+assert.deepEqual(refreshed.property.priceHistory.map((p) => p.date), ["2026-11-30", "2026-12-26"], "新单价写入历史");
+assert.equal(propertyValuation(refreshed.property, 53000, "2026-12-26").property.priceHistory.length, 2, "当日重复更新替换当日单价");
+assert.throws(() => propertyValuation({ ...property, areaSqm: 0 }, 52000, "2026-12-26"), /建筑面积/, "面积缺失时不写入估值");
 console.log("资产包历史、不重复计数与趋势测试通过");

@@ -2,6 +2,21 @@ import type { AccountMeta, Dataset } from "../data/types";
 
 export type AssetPackageKind = "estate" | "fixed";
 
+/** 每次取得新的小区单价后，以房屋面积计算当日估值并保留单价历史。 */
+export function propertyValuation(property: NonNullable<AccountMeta["property"]>, unitPrice: number, date: string) {
+  if (!Number.isFinite(property.areaSqm) || property.areaSqm <= 0 || !Number.isFinite(unitPrice) || unitPrice <= 0) {
+    throw new Error("请先填写有效的建筑面积和小区参考单价");
+  }
+  return {
+    value: property.areaSqm * unitPrice,
+    property: {
+      ...property, unitPrice, priceObservedOn: date, priceBasis: "reference" as const,
+      priceHistory: [...(property.priceHistory ?? []).filter((entry) => entry.date !== date),
+        { date, unitPrice, source: property.priceSource, basis: "reference" as const }].sort((a, b) => a.date.localeCompare(b.date)),
+    },
+  };
+}
+
 /** 旧账户沿用原 ID，只在资产包里增加一个观察入口，不复制金额。 */
 export function inAssetPackage(a: AccountMeta, kind: AssetPackageKind): boolean {
   if (kind === "estate") return a.cat === "estate" || !!a.property;
