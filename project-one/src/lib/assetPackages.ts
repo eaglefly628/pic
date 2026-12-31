@@ -2,17 +2,17 @@ import type { AccountMeta, Dataset } from "../data/types";
 
 export type AssetPackageKind = "estate" | "fixed";
 
-/** 每次取得新的小区单价后，以房屋面积计算当日估值并保留单价历史。 */
+/** 每次手填单价后，以房屋面积计算当日估值并保留单价历史。 */
 export function propertyValuation(property: NonNullable<AccountMeta["property"]>, unitPrice: number, date: string) {
   if (!Number.isFinite(property.areaSqm) || property.areaSqm <= 0 || !Number.isFinite(unitPrice) || unitPrice <= 0) {
-    throw new Error("请先填写有效的建筑面积和小区参考单价");
+    throw new Error("请先填写有效的建筑面积和本次单价");
   }
   return {
     value: property.areaSqm * unitPrice,
     property: {
-      ...property, unitPrice, priceObservedOn: date, priceBasis: "reference" as const,
+      ...property, unitPrice, priceObservedOn: date, priceBasis: "manual" as const, priceSource: undefined,
       priceHistory: [...(property.priceHistory ?? []).filter((entry) => entry.date !== date),
-        { date, unitPrice, source: property.priceSource, basis: "reference" as const }].sort((a, b) => a.date.localeCompare(b.date)),
+        { date, unitPrice, basis: "manual" as const }].sort((a, b) => a.date.localeCompare(b.date)),
     },
   };
 }

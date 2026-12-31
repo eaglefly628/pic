@@ -76,6 +76,8 @@ const property = { city: "上海", community: "示例小区", areaSqm: 85.5, pri
 const refreshed = propertyValuation(property, 52000, "2026-12-26");
 assert.equal(refreshed.value, 4446000, "每次更新按已登记面积和最新单价计算价值");
 assert.equal(refreshed.property.areaSqm, 85.5, "更新价格不丢失房屋面积");
+assert.equal(refreshed.property.priceBasis, "manual", "新单价标记为手动录入");
+assert.equal(refreshed.property.priceSource, undefined, "手动更新不沿用旧价格来源");
 assert.deepEqual(refreshed.property.priceHistory.map((p) => p.date), ["2026-11-30", "2026-12-26"], "新单价写入历史");
 assert.equal(propertyValuation(refreshed.property, 53000, "2026-12-26").property.priceHistory.length, 2, "当日重复更新替换当日单价");
 assert.throws(() => propertyValuation({ ...property, areaSqm: 0 }, 52000, "2026-12-26"), /建筑面积/, "面积缺失时不写入估值");
