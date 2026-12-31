@@ -4,7 +4,7 @@
 import type { AccountMeta, Category, Dataset, Snapshot } from "../data/types";
 import { fmt, fmtSigned, fmtWan, fmtPct } from "./format";
 import { collapseStatisticalMonths, latestClosedMonthEnd, periodOf, snapshotMonth, statisticalMonthKey } from "./statMonth";
-import { inAssetPackage } from "./assetPackages";
+import { balanceAt, inAssetPackage } from "./assetPackages";
 
 export type RangeKey = "3m" | "1y" | "all";
 
@@ -143,11 +143,13 @@ function freshness(dateISO: string): { label: string; days: number } {
 }
 
 /** 某账户的历史序列（去掉无记录的点） */
-export function accountSeries(ds: Dataset, id: string): { date: string; period?: string; v: number }[] {
+export function accountSeries(ds: Dataset, id: string, valuationsOnly = false): { date: string; period?: string; v: number }[] {
   const out: { date: string; period?: string; v: number }[] = [];
   for (const s of ds.snapshots) {
     const v = s.balances[id];
-    if (v != null) out.push({ date: s.date, period: s.accountPeriods?.[id] ?? snapshotMonth(s), v });
+    if (v == null || (valuationsOnly && s.touched && !s.touched.includes(id))) continue;
+    const period = valuationsOnly ? statisticalMonthKey(s.date) : s.accountPeriods?.[id] ?? snapshotMonth(s);
+    out.push({ date: s.date, period, v });
   }
   return out;
 }
@@ -298,12 +300,12 @@ export function buildView(ds: Dataset, ui: UIState) {
   const net = totalAssets + totalLiab;
 
   // 较上期变化
-  const netPrev = prev ? inTotal.reduce((s, a) => s + (prev.balances[a.id] ?? latest[a.id]), 0) : net;
+  const fullNet = collapseMonthly(netSeries(ds, totalOptions));
+  const netPrev = fullNet[fullNet.length - 2]?.v ?? net;
   const netDelta = net - netPrev;
   const netPct = netPrev ? netDelta / Math.abs(netPrev) : 0;
 
   // ---- 趋势 ----
-  const fullNet = collapseMonthly(netSeries(ds, totalOptions));
   const series = filterRange(fullNet, ui.range);
   const tc = buildChart(series.map((p) => p.v), 600, 200, 44, 8, 16, 30);
   const trendXLabels = pickXLabels(series.map((p) => ymLabel(p.date, p.period)), tc.pts);
@@ -367,7 +369,7 @@ export function buildView(ds: Dataset, ui: UIState) {
   const changed = accs
     .map((a) => {
       const cur = latest[a.id];
-      const before = prev ? prev.balances[a.id] : null;
+      const before = prev ? balanceAt(ds, a.id, prev.date) : null;
       const change = before == null ? 0 : cur - before;
       return { a, cur, change };
     })
@@ -391,7 +393,7 @@ export function buildView(ds: Dataset, ui: UIState) {
     const upd = lastDate(ds.snapshots, a.id);
     const wa = upd ? freshness(upd) : null;
     // 本次余额 vs 上一次余额的差值
-    const series = collapseMonthly(accountSeries(ds, a.id));
+    const series = collapseMonthly(accountSeries(ds, a.id, inAssetPackage(a, "estate") || inAssetPackage(a, "fixed")));
     const curr = series.length ? series[series.length - 1].v : null;
     const prev = series.length >= 2 ? series[series.length - 2].v : null;
     const delta = curr != null && prev != null ? curr - prev : null;
@@ -451,7 +453,7 @@ export function buildView(ds: Dataset, ui: UIState) {
   const da = accs.find((a) => a.id === ui.selectedId) || accs[0] ||
     ({ id: "", name: "—", cat: "liquid", type: "", color: "#8E8E93" } as AccountMeta);
   const daComp = (da as AccountMeta & { comp?: string }).comp ?? da.type;
-  const ds2 = da.id ? collapseMonthly(accountSeries(ds, da.id)) : [];
+  const ds2 = da.id ? collapseMonthly(accountSeries(ds, da.id, inAssetPackage(da, "estate") || inAssetPackage(da, "fixed"))) : [];
   const detailShown = ds2.slice(-6);
   const dc = buildChart(detailShown.map((p) => p.v), 600, 180, 52, 8, 14, 28);
   const detailDots = detailShown.map((p, i) => ({

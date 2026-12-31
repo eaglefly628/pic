@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import type { AccountMeta, Dataset } from "../data/types";
 import type { AccountInput } from "../vault/ops";
-import { balanceAt, inAssetPackage, packageTrend, propertyValuation, type AssetPackageKind } from "../lib/assetPackages";
+import { balanceAt, inAssetPackage, latestPropertyPrice, packageTrend, propertyValuation, type AssetPackageKind } from "../lib/assetPackages";
 import { fmt } from "../lib/format";
 import { useBreakpoint } from "../lib/breakpoint";
 import { Btn, Field, Modal, Select, TextField, card } from "../ui";
@@ -47,14 +47,16 @@ export default function AssetPackages({ dataset, kind, onSave, onOpenAccount }: 
       {accounts.length ? accounts.map((a) => {
         const value = balanceAt(dataset, a.id, latestDate);
         const p = a.property;
+        const latestPrice = p && latestPropertyPrice(p);
+        const unitPrice = latestPrice?.unitPrice ?? p?.unitPrice;
         const access = a.otherAsset?.access === "restricted" ? "暂不可提取" : a.otherAsset?.access === "available" ? "可用" : "提取条件未确认";
         return <div key={a.id} style={{ display: "flex", gap: 12, alignItems: "center", padding: "14px 18px", borderTop: "1px solid var(--separator)", flexWrap: phone ? "wrap" : "nowrap" }}>
           <div style={{ flex: 1, minWidth: 160 }}><strong style={{ color: "var(--text-primary)", fontSize: 14 }}>{a.name}</strong>
             <div style={muted}>{p ? `${p.city}${p.district ? ` · ${p.district}` : ""} · ${p.community} · ${p.areaSqm}㎡` : kind === "estate" ? "待补充房屋资料" : `${kinds.find((k) => k.value === a.otherAsset?.kind)?.label ?? a.type} · ${access}`}</div>
-            {p?.unitPrice && <div style={muted}>上次单价 {Math.round(p.unitPrice).toLocaleString()} 元/㎡ · {p.priceObservedOn ?? "日期未填"}{p.priceBasis === "manual" ? " · 手动录入" : " · 历史参考价"}</div>}
+            {!!unitPrice && <div style={muted}>最新单价 {Math.round(unitPrice).toLocaleString()} 元/㎡ · {latestPrice?.date ?? "日期未填"}{(latestPrice?.basis ?? p?.priceBasis) === "manual" ? " · 手动录入" : " · 历史参考价"}</div>}
             <div style={muted}>默认仅在{kind === "estate" ? "房产" : "其他"}资产包统计 · 仪表板可选择计入总资产</div>
           </div>
-          <div style={{ textAlign: "right", minWidth: 110 }}><strong style={{ color: "var(--text-primary)" }}>{value === undefined ? "待估值" : fmt(value)}</strong></div>
+          <div style={{ textAlign: "right", minWidth: 110 }}>{kind === "estate" && value !== undefined && <div style={muted}>最新估值</div>}<strong style={{ color: "var(--text-primary)" }}>{value === undefined ? "待估值" : fmt(value)}</strong></div>
           {kind === "estate" && !financeReadOnly && <Btn variant="soft" disabled={!p?.areaSqm} onClick={() => setRepricing(a)}>更新估值</Btn>}
           <Btn variant="soft" onClick={() => setEditing(a)}>编辑资料</Btn>
           <Btn variant="ghost" onClick={() => onOpenAccount(a.id)}>历史</Btn>

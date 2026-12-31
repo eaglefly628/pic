@@ -3,17 +3,33 @@ import { statisticalMonthKey } from "./statMonth";
 
 export type AssetPackageKind = "estate" | "fixed";
 
+type Property = NonNullable<AccountMeta["property"]>;
+type PropertyPrice = NonNullable<Property["priceHistory"]>[number];
+
+export function latestPropertyPrice(property: Property): PropertyPrice | undefined {
+  const legacy = property.unitPrice && property.priceObservedOn
+    ? { date: property.priceObservedOn, unitPrice: property.unitPrice, source: property.priceSource, basis: property.priceBasis ?? "reference" as const }
+    : undefined;
+  return (property.priceHistory ?? []).reduce<PropertyPrice | undefined>((latest, entry) =>
+    !latest || entry.date >= latest.date ? entry : latest, legacy);
+}
+
 /** 每次手填单价后，以房屋面积计算当日估值并保留单价历史。 */
-export function propertyValuation(property: NonNullable<AccountMeta["property"]>, unitPrice: number, date: string) {
+export function propertyValuation(property: Property, unitPrice: number, date: string) {
   if (!Number.isFinite(property.areaSqm) || property.areaSqm <= 0 || !Number.isFinite(unitPrice) || unitPrice <= 0) {
     throw new Error("请先填写有效的建筑面积和本次单价");
   }
+  const previous = latestPropertyPrice(property);
+  const history = [...(property.priceHistory ?? [])];
+  if (previous && !history.some((entry) => entry.date === previous.date)) history.push(previous);
+  const priceHistory = [...history.filter((entry) => entry.date !== date),
+    { date, unitPrice, basis: "manual" as const }].sort((a, b) => a.date.localeCompare(b.date));
+  const latest = priceHistory[priceHistory.length - 1];
   return {
     value: property.areaSqm * unitPrice,
     property: {
-      ...property, unitPrice, priceObservedOn: date, priceBasis: "manual" as const, priceSource: undefined,
-      priceHistory: [...(property.priceHistory ?? []).filter((entry) => entry.date !== date),
-        { date, unitPrice, basis: "manual" as const }].sort((a, b) => a.date.localeCompare(b.date)),
+      ...property, unitPrice: latest.unitPrice, priceObservedOn: latest.date, priceBasis: latest.basis,
+      priceSource: latest.source, priceHistory,
     },
   };
 }

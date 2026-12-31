@@ -93,4 +93,21 @@ assert.equal(refreshed.property.priceSource, undefined, "手动更新不沿用�
 assert.deepEqual(refreshed.property.priceHistory.map((p) => p.date), ["2026-11-30", "2026-12-26"], "新单价写入历史");
 assert.equal(propertyValuation(refreshed.property, 53000, "2026-12-26").property.priceHistory.length, 2, "当日重复更新替换当日单价");
 assert.throws(() => propertyValuation({ ...property, areaSqm: 0 }, 52000, "2026-12-26"), /建筑面积/, "面积缺失时不写入估值");
+const january = propertyValuation({ ...property, areaSqm: 144 }, 74900, "2027-01-01");
+const backfill = propertyValuation(january.property, 76000, "2026-12-31");
+assert.equal(january.value, 10785600);
+assert.equal(backfill.value, 10944000, "较早日期的估值使用自己的单价");
+assert.equal(backfill.property.unitPrice, 74900, "补录不覆盖日期更新的单价");
+assert.equal(backfill.property.priceObservedOn, "2027-01-01");
+const propertyBoundary = { accounts: [house, cash], snapshots: [
+  { date: "2026-11-30", balances: { house: 10800000 }, touched: ["house"] },
+  { date: "2026-12-31", period: "2027-01", accountPeriods: { house: "2027-01" }, balances: { house: backfill.value }, touched: ["house"] },
+  { date: "2027-01-01", period: "2026-12", accountPeriods: { house: "2026-12" }, balances: { house: january.value }, touched: ["house"] },
+  { date: "2027-01-04", balances: { house: january.value, cash: 10 }, touched: ["cash"] },
+] };
+const propertyView = compute.buildView(propertyBoundary, { range: "all", selectedId: "house", includeEstate: true });
+assert.equal(propertyView.detail.balanceRaw, january.value, "当前估值取日期最新的一次录入");
+assert.deepEqual(propertyView.detail.snapshots.map((entry) => entry.rawDate), ["2027-01-01", "2026-11-30"]);
+assert.deepEqual(propertyView.detail.changes.map((entry) => entry.text), ["−¥14,400"], "估值变动为本期减上期，不把结转当成新估值");
+assert.equal(propertyView.totals.netDelta, "+¥10", "首次出现的账户应计入本期增量");
 console.log("资产包历史、不重复计数与趋势测试通过");
