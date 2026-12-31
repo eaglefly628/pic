@@ -115,6 +115,19 @@ function Shell({ data }: { data: VaultData }) {
   const [snapEditor, setSnapEditor] = useState(false);
   const [secretOpen, setSecretOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [displayVersion, setDisplayVersion] = useState("版本信息");
+  React.useEffect(() => {
+    let active = true;
+    fetch("/api/version", { cache: "no-store" })
+      .then((response) => response.ok ? response.json() : null)
+      .then((info) => {
+        if (active && typeof info?.version === "string" && /^\d+\.\d+\.\d+/.test(info.version)) {
+          setDisplayVersion(`v${info.version}`);
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
   // ⌘K / Ctrl+K 全局呼出搜索。之前顶栏那个搜索框只是个样子，角标写着 ⌘K 却什么都不做。
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -382,7 +395,7 @@ function Shell({ data }: { data: VaultData }) {
         <Search data={data} open={searchOpen} onClose={() => setSearchOpen(false)} onGo={onSearchGo} />
 
         {/* 隐藏入口：右下角无反馈小字，连点 5 下进入「私房钱」 */}
-        <span onClick={onSecretTap} title="" style={{ position: "absolute", bottom: isPhone ? 88 : 4, right: 10, fontSize: 10.5, color: "var(--text-tertiary)", opacity: 0.6, userSelect: "none", zIndex: 30, padding: "4px 6px" }}>v0.1.0</span>
+        <span onClick={onSecretTap} title="" style={{ position: "absolute", bottom: isPhone ? 88 : 4, right: 10, fontSize: 10.5, color: "var(--text-tertiary)", opacity: 0.6, userSelect: "none", zIndex: 30, padding: "4px 6px" }}>{displayVersion}</span>
         {secretOpen && <Secret onExit={() => setSecretOpen(false)} />}
       </div>
     </div>
