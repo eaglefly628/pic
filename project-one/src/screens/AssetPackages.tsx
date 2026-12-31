@@ -75,15 +75,60 @@ export default function AssetPackages({ dataset, kind, onSave, onOpenAccount }: 
 }
 
 function Trend({ points }: { points: { period: string; date: string; value: number }[] }) {
+  const [activePeriod, setActivePeriod] = useState<string>();
   if (!points.length) return <div style={muted}>记录估值后显示趋势。</div>;
   const values = points.map((p) => p.value);
-  const lo = Math.min(...values), hi = Math.max(...values), span = Math.max(hi - lo, hi * 0.05, 1);
-  const coords = points.map((p, i) => ({ x: points.length === 1 ? 50 : 4 + i * 92 / (points.length - 1), y: 84 - (p.value - lo) / span * 68 }));
-  return <><svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="资产估值趋势" style={{ display: "block", width: "100%", height: 130 }}>
-    <line x1="0" y1="85" x2="100" y2="85" stroke="var(--separator-strong)" strokeWidth="0.6" />
-    {points.length > 1 && <polyline points={coords.map((c) => `${c.x},${c.y}`).join(" ")} fill="none" stroke="var(--accent)" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />}
-    {coords.map((c, i) => <circle key={i} cx={c.x} cy={c.y} r="1.3" fill="var(--accent)" />)}
-  </svg><div style={{ ...muted, display: "flex", justifyContent: "space-between" }}><span>{points[0].period} 统计期</span><span>{points.length > 1 ? `${points[points.length - 1].period} 统计期` : ""}</span></div></>;
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  const padding = Math.max((high - low) * 0.08, Math.abs(high) * 0.005, 1);
+  const targetStep = (high - low + padding * 2) / 3;
+  const magnitude = 10 ** Math.floor(Math.log10(targetStep));
+  const step = Math.max(1, ([1, 2, 5, 10].find((n) => n * magnitude >= targetStep) ?? 10) * magnitude);
+  const bottom = Math.floor((low - padding) / step) * step;
+  const top = Math.ceil((high + padding) / step) * step;
+  const ticks = Array.from({ length: Math.round((top - bottom) / step) + 1 }, (_, i) => top - step * i);
+  const y = (value: number) => 100 * (top - value) / (top - bottom);
+  const coords = points.map((p, i) => ({ ...p, x: points.length === 1 ? 50 : 4 + i * 92 / (points.length - 1), y: y(p.value) }));
+  const active = coords.find((p) => p.period === activePeriod);
+  const useWan = Math.max(Math.abs(bottom), Math.abs(top)) >= 10000;
+  const tickLabel = (value: number) => (useWan ? value / 10000 : value).toLocaleString("zh-CN", { maximumFractionDigits: 4 });
+  return <div aria-label="资产估值趋势">
+    <div style={{ ...muted, marginBottom: 8 }}>{useWan ? "万元" : "元"}</div>
+    <div style={{ display: "grid", gridTemplateColumns: "max-content minmax(0, 1fr)", gap: "10px 8px" }}>
+      <div aria-hidden="true" style={{ ...muted, display: "grid", fontVariantNumeric: "tabular-nums", textAlign: "right" }}>
+        {ticks.map((tick) => <span key={tick} style={{ gridArea: "1 / 1", alignSelf: "start", position: "relative", top: `${y(tick)}%`, transform: "translateY(-50%)" }}>{tickLabel(tick)}</span>)}
+      </div>
+      <div style={{ position: "relative", height: 150 }} onPointerLeave={(e) => { if (e.pointerType === "mouse") setActivePeriod(undefined); }}>
+        <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none" style={{ display: "block", width: "100%", height: "100%", overflow: "visible" }}>
+          {ticks.map((tick) => <line key={tick} x1="0" x2="100" y1={y(tick)} y2={y(tick)} stroke="var(--separator-strong)" vectorEffect="non-scaling-stroke" />)}
+          {coords.length > 1 && <polyline points={coords.map((p) => `${p.x},${p.y}`).join(" ")} fill="none" stroke="var(--accent)" strokeWidth="2" vectorEffect="non-scaling-stroke" />}
+          {active && <line x1={active.x} x2={active.x} y1="0" y2="100" stroke="var(--separator-strong)" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}
+        </svg>
+        {coords.map((p, i) => {
+          const left = i === 0 ? 0 : (coords[i - 1].x + p.x) / 2;
+          const right = i === coords.length - 1 ? 100 : (p.x + coords[i + 1].x) / 2;
+          return <React.Fragment key={p.period}>
+            <span aria-hidden="true" style={{ position: "absolute", left: `${p.x}%`, top: `${p.y}%`, transform: "translate(-50%, -50%)", width: active === p ? 10 : 7, height: active === p ? 10 : 7, borderRadius: "50%", background: "var(--accent)", pointerEvents: "none" }} />
+            <button type="button" aria-label={`${p.period} 统计期，${p.date}，估值 ${fmt(p.value)}`}
+              onPointerOver={(e) => { if (e.pointerType === "mouse") setActivePeriod(p.period); }}
+              onFocus={() => setActivePeriod(p.period)}
+              onBlur={() => setActivePeriod(undefined)}
+              onClick={() => setActivePeriod(p.period)}
+              onKeyDown={(e) => { if (e.key === "Escape") setActivePeriod(undefined); }}
+              style={{ position: "absolute", top: 0, bottom: 0, left: `${left}%`, width: `${right - left}%`, padding: 0, border: 0, background: "transparent", cursor: "pointer" }} />
+          </React.Fragment>;
+        })}
+        {active && <div role="tooltip" style={{ ...muted, color: "var(--text-primary)", position: "absolute", left: `clamp(66px, ${active.x}%, 100% - 66px)`, top: `${active.y}%`, transform: active.y >= 40 ? "translate(-50%, calc(-100% - 10px))" : "translate(-50%, 10px)", padding: "5px 8px", border: "1px solid var(--separator-strong)", borderRadius: 8, background: "var(--bg-card)", boxShadow: "var(--card-shadow)", pointerEvents: "none", whiteSpace: "nowrap", zIndex: 1 }}>
+          <div>{active.period} 统计期</div>
+          <div>{active.date} · <strong>{fmt(active.value)}</strong></div>
+        </div>}
+      </div>
+      <div style={{ ...muted, gridColumn: 2, display: "flex", justifyContent: coords.length === 1 ? "center" : "space-between" }}>
+        <span>{coords[0].period}</span>
+        {coords.length > 1 && <span>{coords[coords.length - 1].period}</span>}
+      </div>
+    </div>
+  </div>;
 }
 
 function PriceEditor({ account, onClose, onSave }: { account: AccountMeta; onClose: () => void; onSave: (unitPrice: number, date: string) => void }) {
